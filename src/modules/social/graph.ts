@@ -2,6 +2,8 @@
  * Cliente mínimo da Graph API da Meta (Instagram Business + Página do Facebook).
  * Os tokens vão no corpo do POST (nunca na URL) para não aparecerem em logs.
  */
+import { logger } from "@/lib/logger";
+
 export const GRAPH_VERSION = "v25.0";
 const BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
@@ -33,13 +35,13 @@ interface GraphId { id: string }
 interface GraphPostId { id?: string; post_id?: string }
 interface GraphErrorBody { error?: { error_user_msg?: string; message?: string; code?: number; error_subcode?: number } }
 
-async function call<T = unknown>(method: "GET" | "POST", path: string, token: string, params: Params = {}): Promise<T> {
+async function call<T = unknown>(method: "GET" | "POST", path: string, token: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
     const body = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined) body.set(k, String(v));
     body.set("access_token", token);
 
     const url = method === "GET" ? `${BASE}${path}?${body}` : `${BASE}${path}`;
-    const res = await fetch(url, method === "GET" ? undefined : { method, body });
+    const res = await fetch(url, method === "GET" ? { signal } : { method, body, signal });
     const json = (await res.json().catch(() => ({}))) as GraphErrorBody;
     if (!res.ok || json?.error) {
         const e = json?.error || {};
@@ -57,6 +59,24 @@ export async function enviarTexto(opts: { pageId: string; pageToken: string; con
     });
     if (!r.message_id) throw new GraphError("A Meta não confirmou o envio da mensagem.");
     return { idExterno: r.message_id };
+}
+
+/**
+ * Busca nome e foto do contato de uma conversa. Qualquer falha (permissão, token, timeout) devolve null:
+ * o perfil é só enfeite e nunca pode quebrar a ingestão. Só o nome e o código do erro são logados, nunca o token.
+ */
+export async function buscarPerfilContato(opts: { contatoId: string; pageToken: string; canal: "instagram" | "facebook"; signal?: AbortSignal }): Promise<{ nome?: string; avatar?: string } | null> {
+    const fields = opts.canal === "instagram" ? "name,username,profile_pic" : "first_name,last_name,profile_pic";
+    try {
+        const r = await call<{ name?: string; username?: string; first_name?: string; last_name?: string; profile_pic?: string }>(
+            "GET", `/${opts.contatoId}`, opts.pageToken, { fields }, opts.signal);
+        const nome = r.name?.trim() || [r.first_name, r.last_name].filter(Boolean).join(" ").trim() || (r.username ? `@${r.username}` : undefined);
+        const avatar = r.profile_pic?.startsWith("https://") ? r.profile_pic : undefined;
+        return nome || avatar ? { nome, avatar } : null;
+    } catch (e) {
+        logger.warn("SocialGraph", `perfil do contato indisponível: ${e instanceof Error ? e.name : "erro"} ${(e as { code?: number })?.code ?? ""}`.trim());
+        return null;
+    }
 }
 
 /** Assina a Página para receber mensagens (webhook). Exige a permissão pages_manage_metadata. */

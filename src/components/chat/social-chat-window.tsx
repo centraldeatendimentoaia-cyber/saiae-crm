@@ -154,7 +154,7 @@ export function SocialChatWindow({ conversaId, onBack }: { conversaId: string; o
 
     const aoEnviar = async () => { if (await enviar(texto)) setTexto(""); };
 
-    const nome = conversa?.contatoNome || conversa?.contatoId || "Conversa";
+    const nome = conversa?.contatoNome || (conversa ? (conversa.canal === "facebook" ? "Contato do Facebook" : "Contato do Instagram") : "Conversa");
     const fora = !!conversa && foraDaJanela(conversa.ultimaEntradaEm);
 
     return (

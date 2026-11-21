@@ -10,6 +10,10 @@ const db = vi.hoisted(() => ({
     falhaUpdateNaConta: null as string | null, // falha o update só das conversas dessa conta
 }));
 
+const perfil = vi.hoisted(() => ({ buscar: vi.fn() }));
+vi.mock("../graph", () => ({ buscarPerfilContato: perfil.buscar }));
+vi.mock("../crypto", () => ({ decryptToken: (t: string) => "dec:" + t }));
+
 vi.mock("@/lib/prisma", () => {
     const p2002 = () => Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
     const prisma: any = {
@@ -90,9 +94,10 @@ async function gravarEvento(e: Parameters<typeof gravarEventoParaContas>[0]) {
 }
 
 const base = { pageOuIgId: "pagina-1", contatoId: "psid-9", idExterno: "mid.1", texto: "oi", eco: false, timestamp: new Date("2026-11-21T10:00:00Z") };
-const conta = (o: object) => ({ id: "acc1", userId: "user1", provider: "instagram", externalId: "pagina-1", pageId: "pg", createdAt: 1, ...o });
+const conta = (o: object) => ({ id: "acc1", accessToken: "tok", userId: "user1", provider: "instagram", externalId: "pagina-1", pageId: "pg", createdAt: 1, ...o });
 
 beforeEach(() => {
+    perfil.buscar.mockReset().mockResolvedValue(null);
     db.conversas.length = 0;
     db.mensagens.length = 0;
     db.contas.splice(0, Infinity, conta({}));
@@ -219,5 +224,57 @@ describe("gravarEvento: canal e eventos fora de ordem", () => {
         await gravarEvento({ ...base, idExterno: "mid.novo", texto: "recente", timestamp: novo });
         await gravarEvento({ ...base, idExterno: "mid.eco", texto: "eco", eco: true, timestamp: new Date("2026-11-21T09:00:00Z") });
         expect(db.conversas[0]).toMatchObject({ ultimaMensagemEm: novo, ultimaPrevia: "recente" });
+    });
+});
+
+describe("gravarEventoParaContas: perfil do contato", () => {
+    it("Instagram: busca com o token descriptografado e grava nome e avatar", async () => {
+        perfil.buscar.mockResolvedValue({ nome: "Ana Souza", avatar: "https://cdn/ana.jpg" });
+        await gravarEvento({ ...base, objeto: "instagram" });
+        expect(perfil.buscar).toHaveBeenCalledWith(expect.objectContaining({ contatoId: "psid-9", pageToken: "dec:tok", canal: "instagram" }));
+        expect(db.conversas[0]).toMatchObject({ contatoNome: "Ana Souza", contatoAvatar: "https://cdn/ana.jpg" });
+    });
+    it("Facebook: usa o canal facebook", async () => {
+        perfil.buscar.mockResolvedValue({ nome: "Bia Lima" });
+        await gravarEvento({ ...base, objeto: "page" });
+        expect(perfil.buscar).toHaveBeenCalledWith(expect.objectContaining({ canal: "facebook" }));
+        expect(db.conversas[0].contatoNome).toBe("Bia Lima");
+    });
+    it("eco como primeiro evento busca o perfil do destinatário (contatoId)", async () => {
+        perfil.buscar.mockResolvedValue({ nome: "Caio" });
+        await gravarEvento({ ...base, eco: true });
+        expect(perfil.buscar).toHaveBeenCalledWith(expect.objectContaining({ contatoId: "psid-9" }));
+        expect(db.conversas[0].contatoNome).toBe("Caio");
+    });
+    it("falha na busca (null): mensagem gravada, conversa sem nome, próxima mensagem tenta de novo", async () => {
+        const r = await gravarEvento(base);
+        expect(r).toMatchObject({ nova: true });
+        expect(db.conversas[0].contatoNome).toBeUndefined();
+        perfil.buscar.mockResolvedValue({ nome: "Dani" });
+        await gravarEvento({ ...base, idExterno: "mid.2" });
+        expect(db.conversas[0].contatoNome).toBe("Dani");
+    });
+    it("busca que explode não derruba a ingestão", async () => {
+        perfil.buscar.mockRejectedValue(new Error("boom"));
+        expect(await gravarEvento(base)).toMatchObject({ nova: true });
+    });
+    it("conversa já com nome: não busca de novo", async () => {
+        await gravarEvento(base);
+        db.conversas[0].contatoNome = "Eva";
+        perfil.buscar.mockClear();
+        await gravarEvento({ ...base, idExterno: "mid.2" });
+        expect(perfil.buscar).not.toHaveBeenCalled();
+    });
+    it("timeout: busca pendurada é abandonada em 3 s e a mensagem segue gravada", async () => {
+        vi.useFakeTimers();
+        try {
+            perfil.buscar.mockReturnValue(new Promise(() => {}));
+            const p = gravarEvento(base);
+            await vi.advanceTimersByTimeAsync(3000);
+            expect(await p).toMatchObject({ nova: true });
+            expect(db.conversas[0].contatoNome).toBeUndefined();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

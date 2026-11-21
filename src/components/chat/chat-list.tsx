@@ -254,7 +254,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid, onSelectSocial,
         }));
         const doSocial: ItemInbox[] = social
             .map(c => ({
-                canal: c.canal, id: c.id, href: `/dashboard/chat/social/${c.id}`, nome: c.contatoNome || c.contatoId,
+                canal: c.canal, id: c.id, href: `/dashboard/chat/social/${c.id}`, nome: c.contatoNome || (c.canal === "facebook" ? "Contato do Facebook" : "Contato do Instagram"),
                 previa: c.ultimaPrevia ?? "", ultimaEm: new Date(c.ultimaMensagemEm), naoLidas: c.naoLidas,
             }) satisfies ItemInbox)
             .filter(i => !q || i.nome.toLowerCase().includes(q));

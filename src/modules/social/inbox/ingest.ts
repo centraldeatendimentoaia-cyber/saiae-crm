@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { decryptToken } from "../crypto";
+import { buscarPerfilContato } from "../graph";
 
 export type EventoMensagem = {
     pageOuIgId: string;
@@ -19,7 +21,7 @@ const ehP2002 = (err: unknown) => (err as { code?: string }).code === "P2002";
 
 /** Todas as contas que recebem o evento: por externalId; só sem nenhuma, por pageId (a mesma conta pode estar em vários usuários). */
 async function acharContas(id: string) {
-    const select = { id: true, userId: true, provider: true };
+    const select = { id: true, userId: true, provider: true, accessToken: true };
     const orderBy = { createdAt: "asc" as const };
     const porExterno = await prisma.socialAccount.findMany({ where: { externalId: id }, select, orderBy });
     return porExterno.length ? porExterno : prisma.socialAccount.findMany({ where: { pageId: id }, select, orderBy });
@@ -44,7 +46,47 @@ export async function gravarEventoParaContas(e: EventoMensagem): Promise<{ resul
     return { resultados, erros };
 }
 
-async function gravarNaConta(e: EventoMensagem, conta: { id: string; userId: string; provider: string }): Promise<ResultadoGravacao> {
+type Conta = { id: string; userId: string; provider: string; accessToken: string };
+const PERFIL_TIMEOUT_MS = 3000;
+
+/** Busca nome/foto do contato uma vez por conversa. Best-effort: nunca lança e nunca passa de PERFIL_TIMEOUT_MS. */
+async function completarPerfil(conta: Conta, conversa: { id: string; canal: string; contatoId: string }) {
+    const controle = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        const limite = new Promise<null>((resolve) => {
+            timer = setTimeout(() => {
+                controle.abort();
+                resolve(null);
+            }, PERFIL_TIMEOUT_MS);
+        });
+        const busca = buscarPerfilContato({
+            contatoId: conversa.contatoId,
+            pageToken: decryptToken(conta.accessToken),
+            canal: conversa.canal === "facebook" ? "facebook" : "instagram",
+            signal: controle.signal,
+        });
+        const perfil = await Promise.race([busca, limite]);
+        if (!perfil?.nome) return;
+        await prisma.socialConversa.updateMany({
+            where: { id: conversa.id, contatoNome: null },
+            data: { contatoNome: perfil.nome, ...(perfil.avatar ? { contatoAvatar: perfil.avatar } : {}) },
+        });
+    } catch {
+        /* a conversa fica sem nome e a próxima mensagem recebida tenta de novo */
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function gravarNaConta(e: EventoMensagem, conta: Conta): Promise<ResultadoGravacao> {
+    const { resultado, conversa } = await registrar(e, conta);
+    // Fora da transação e antes do emit, para a interface já receber o nome.
+    if (!conversa.contatoNome) await completarPerfil(conta, conversa);
+    return resultado;
+}
+
+async function registrar(e: EventoMensagem, conta: Conta) {
     const chave = { socialAccountId: conta.id, contatoId: e.contatoId };
     let conversa;
     try {
@@ -90,7 +132,7 @@ async function gravarNaConta(e: EventoMensagem, conta: { id: string; userId: str
             }
             return m;
         });
-        return { conversaId: conversa.id, mensagemId: mensagem.id, nova: true, userId: conta.userId };
+        return { conversa, resultado: { conversaId: conversa.id, mensagemId: mensagem.id, nova: true, userId: conta.userId } };
     } catch (err) {
         // P2002: a mesma mensagem já foi gravada (reentrega ou corrida) — não contar de novo.
         if (!ehP2002(err)) throw err;
@@ -98,6 +140,6 @@ async function gravarNaConta(e: EventoMensagem, conta: { id: string; userId: str
             where: { conversaId_idExterno: { conversaId: conversa.id, idExterno: e.idExterno } },
         });
         if (!existente) throw err;
-        return { conversaId: conversa.id, mensagemId: existente.id, nova: false, userId: conta.userId };
+        return { conversa, resultado: { conversaId: conversa.id, mensagemId: existente.id, nova: false, userId: conta.userId } };
     }
 }
