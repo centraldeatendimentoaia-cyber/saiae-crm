@@ -42,6 +42,16 @@ vi.mock("@/lib/prisma", () => {
                 if (naoLidas?.increment) c.naoLidas += naoLidas.increment;
                 return c;
             },
+            // Só os filtros usados pelo ingest: ultimaMensagemEm <= x e (ultimaEntradaEm nula ou < x).
+            updateMany: async ({ where, data }: any) => {
+                if (db.falhaUpdate) throw new Error("falha no update");
+                const c = db.conversas.find((x) => x.id === where.id);
+                if (!c) return { count: 0 };
+                if (where.ultimaMensagemEm?.lte && !(c.ultimaMensagemEm <= where.ultimaMensagemEm.lte)) return { count: 0 };
+                if (where.OR && !(c.ultimaEntradaEm == null || c.ultimaEntradaEm < where.OR[1].ultimaEntradaEm.lt)) return { count: 0 };
+                Object.assign(c, data);
+                return { count: 1 };
+            },
         },
         socialMensagem: {
             create: async ({ data }: any) => {
@@ -140,5 +150,32 @@ describe("gravarEvento", () => {
             conta({ id: "ig-velho", userId: "uVelho", externalId: "ig", pageId: "pg", createdAt: 2 }));
         expect(await gravarEvento({ ...base, pageOuIgId: "ig" })).toMatchObject({ userId: "uVelho" });
         expect(await gravarEvento({ ...base, pageOuIgId: "pg", idExterno: "mid.9" })).toMatchObject({ userId: "uFb" });
+    });
+});
+
+describe("gravarEvento: canal e eventos fora de ordem", () => {
+    it("canal vem do objeto do payload, não do provider da conta", async () => {
+        await gravarEvento({ ...base, objeto: "page" });
+        expect(db.conversas[0].canal).toBe("facebook");
+        await gravarEvento({ ...base, contatoId: "psid-2", idExterno: "mid.2", objeto: "instagram" });
+        expect(db.conversas[1].canal).toBe("instagram");
+        await gravarEvento({ ...base, contatoId: "psid-3", idExterno: "mid.3" });
+        expect(db.conversas[2].canal).toBe("instagram"); // sem objeto: cai no provider da conta
+    });
+
+    it("evento atrasado não retrocede ultima* mas ainda conta como não lida", async () => {
+        const novo = new Date("2026-11-21T11:00:00Z");
+        const velho = new Date("2026-11-21T09:00:00Z");
+        await gravarEvento({ ...base, idExterno: "mid.novo", texto: "recente", timestamp: novo });
+        await gravarEvento({ ...base, idExterno: "mid.velho", texto: "antiga", timestamp: velho });
+        expect(db.conversas[0]).toMatchObject({ ultimaMensagemEm: novo, ultimaPrevia: "recente", ultimaEntradaEm: novo, naoLidas: 2 });
+        expect(db.mensagens).toHaveLength(2);
+    });
+
+    it("eco atrasado não retrocede a prévia", async () => {
+        const novo = new Date("2026-11-21T11:00:00Z");
+        await gravarEvento({ ...base, idExterno: "mid.novo", texto: "recente", timestamp: novo });
+        await gravarEvento({ ...base, idExterno: "mid.eco", texto: "eco", eco: true, timestamp: new Date("2026-11-21T09:00:00Z") });
+        expect(db.conversas[0]).toMatchObject({ ultimaMensagemEm: novo, ultimaPrevia: "recente" });
     });
 });

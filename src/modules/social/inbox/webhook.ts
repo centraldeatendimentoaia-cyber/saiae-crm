@@ -5,11 +5,19 @@ import type { EventoMensagem } from "./ingest";
 export const verificarAssinatura = (corpoBruto: string | Buffer, cabecalho: string | null, segredo: string): boolean =>
     verifyMetaSignature(Buffer.isBuffer(corpoBruto) ? corpoBruto : Buffer.from(corpoBruto, "utf8"), cabecalho, segredo);
 
+type Anexo = { type?: string; payload?: { url?: string } };
+
+/** Timestamp da Meta em ms; qualquer valor que não vire data válida usa o momento atual. */
+function dataDoEvento(valor: unknown): Date {
+    const d = typeof valor === "number" ? new Date(valor) : null;
+    return d && !Number.isNaN(d.getTime()) ? d : new Date();
+}
+
 interface Msg {
     sender?: { id?: string };
     recipient?: { id?: string };
-    timestamp?: number;
-    message?: { mid?: string; text?: string; is_echo?: boolean; attachments?: { type?: string; payload?: { url?: string } }[] };
+    timestamp?: unknown;
+    message?: { mid?: string; text?: string; is_echo?: boolean; attachments?: unknown };
 }
 
 /** Converte o payload da Meta (Messenger ou Instagram) em eventos de mensagem; ignora entrega, leitura e anexos que não são imagem. */
@@ -24,9 +32,10 @@ export function extrairEventos(payload: unknown): EventoMensagem[] {
             const eco = msg.is_echo === true;
             const contatoId = eco ? m.recipient?.id : m.sender?.id;
             const texto = msg.text || undefined;
-            const mediaUrl = msg.attachments?.find((a) => a.type === "image")?.payload?.url;
+            const anexos = Array.isArray(msg.attachments) ? (msg.attachments as Anexo[]) : [];
+            const mediaUrl = anexos.find((a) => a?.type === "image")?.payload?.url;
             if (!contatoId || !entry.id || (!texto && !mediaUrl)) continue;
-            eventos.push({ pageOuIgId: entry.id, contatoId, idExterno: msg.mid, texto, mediaUrl, eco, timestamp: new Date(m.timestamp ?? Date.now()) });
+            eventos.push({ pageOuIgId: entry.id, contatoId, idExterno: msg.mid, texto, mediaUrl, eco, timestamp: dataDoEvento(m.timestamp), objeto: p.object });
         }
     }
     return eventos;

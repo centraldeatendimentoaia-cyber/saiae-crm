@@ -9,6 +9,8 @@ export type EventoMensagem = {
     /** true quando a mensagem foi enviada por nós (eco), não pelo contato. */
     eco: boolean;
     timestamp: Date;
+    /** Campo `object` do payload da Meta: "page" (Messenger) ou "instagram". Define o canal da conversa. */
+    objeto?: "page" | "instagram";
 };
 
 const PREVIA_MAX = 120;
@@ -38,7 +40,7 @@ export async function gravarEvento(e: EventoMensagem) {
     try {
         conversa = await prisma.socialConversa.upsert({
             where: { socialAccountId_contatoId: chave },
-            create: { ...chave, canal: conta.provider, ultimaMensagemEm: e.timestamp },
+            create: { ...chave, canal: e.objeto === "page" ? "facebook" : e.objeto === "instagram" ? "instagram" : conta.provider, ultimaMensagemEm: e.timestamp },
             update: {},
         });
     } catch (err) {
@@ -64,14 +66,18 @@ export async function gravarEvento(e: EventoMensagem) {
                     timestamp: e.timestamp,
                 },
             });
-            await tx.socialConversa.update({
-                where: { id: conversa.id },
-                data: {
-                    ultimaMensagemEm: e.timestamp,
-                    ultimaPrevia: (e.texto ?? (e.mediaUrl ? "[imagem]" : "[mensagem]")).slice(0, PREVIA_MAX),
-                    ...(e.eco ? {} : { ultimaEntradaEm: e.timestamp, naoLidas: { increment: 1 } }),
-                },
+            // Evento atrasado (reentrega fora de ordem) não retrocede ultima*: só avança se o timestamp for maior.
+            await tx.socialConversa.updateMany({
+                where: { id: conversa.id, ultimaMensagemEm: { lte: e.timestamp } },
+                data: { ultimaMensagemEm: e.timestamp, ultimaPrevia: (e.texto ?? (e.mediaUrl ? "[imagem]" : "[mensagem]")).slice(0, PREVIA_MAX) },
             });
+            if (!e.eco) {
+                await tx.socialConversa.updateMany({
+                    where: { id: conversa.id, OR: [{ ultimaEntradaEm: null }, { ultimaEntradaEm: { lt: e.timestamp } }] },
+                    data: { ultimaEntradaEm: e.timestamp },
+                });
+                await tx.socialConversa.update({ where: { id: conversa.id }, data: { naoLidas: { increment: 1 } } });
+            }
             return m;
         });
         return { conversaId: conversa.id, mensagemId: mensagem.id, nova: true, userId: conta.userId };

@@ -927,7 +927,7 @@ model SocialConversa {
 model SocialMensagem {
   id         String   @id @default(cuid())
   conversaId String
-  idExterno  String
+  idExterno  String   @db.VarChar(255)
   deMim      Boolean
   tipo       String   // text | image | other
   conteudo   String?  @db.Text

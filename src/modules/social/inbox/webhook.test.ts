@@ -22,13 +22,24 @@ const msg = (extra: object, object = "page") => ({
 describe("extrairEventos", () => {
     it("mensagem de texto do Messenger", () => {
         expect(extrairEventos(msg({ message: { mid: "m1", text: "oi" } }))).toEqual([
-            { pageOuIgId: "PG1", contatoId: "C1", idExterno: "m1", texto: "oi", mediaUrl: undefined, eco: false, timestamp: new Date(1700000000000) },
+            { pageOuIgId: "PG1", contatoId: "C1", idExterno: "m1", texto: "oi", mediaUrl: undefined, eco: false, objeto: "page", timestamp: new Date(1700000000000) },
         ]);
     });
     it("payload do Instagram", () => {
         const r = extrairEventos(msg({ message: { mid: "m2", text: "ola" } }, "instagram"));
         expect(r).toHaveLength(1);
         expect(r[0].texto).toBe("ola");
+        expect(r[0].objeto).toBe("instagram");
+    });
+    it("attachments que não é array não derruba a extração", () => {
+        expect(extrairEventos(msg({ message: { mid: "m6", text: "oi", attachments: { type: "image" } } }))).toHaveLength(1);
+        expect(extrairEventos(msg({ message: { mid: "m7", attachments: "x" } }))).toEqual([]);
+    });
+    it("timestamp inválido cai para a data atual", () => {
+        for (const timestamp of ["abc", Number.NaN, 1e20, null]) {
+            const r = extrairEventos(msg({ timestamp, message: { mid: "m8", text: "oi" } }));
+            expect(Number.isNaN(r[0].timestamp.getTime())).toBe(false);
+        }
     });
     it("eco usa o destinatário como contato", () => {
         const r = extrairEventos(msg({ sender: { id: "PG1" }, recipient: { id: "C9" }, message: { mid: "m3", text: "resp", is_echo: true } }));
