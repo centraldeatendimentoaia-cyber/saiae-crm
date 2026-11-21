@@ -24,19 +24,21 @@ export function setupSocket(io: Server) {
       logger.info("Socket", "Client disconnected:", socket.id);
     });
 
-    // Handle joining room for specific WA session
-    socket.on("join-session", async (sessionId: string) => {
-        if (!(await podeEntrarNaSala(user, sessionId))) return;
-        socket.join(sessionId);
-        logger.debug("Socket", `Socket ${socket.id} joined session room: ${sessionId}`);
-    });
-
-    // Handle joining user-specific room for notifications
-    socket.on("join-user-room", async (userId: string) => {
-        const sala = `user:${userId}`;
+    // Entra na sala só se permitido; erro na checagem (ex.: banco fora do ar) nega e não derruba o processo.
+    const entrar = async (sala: string) => {
+      try {
         if (!(await podeEntrarNaSala(user, sala))) return;
         socket.join(sala);
-        logger.debug("Socket", `Socket ${socket.id} joined user room: ${sala}`);
-    });
+        logger.debug("Socket", `Socket ${socket.id} joined room: ${sala}`);
+      } catch (err) {
+        logger.error("Socket", `Falha ao validar entrada na sala ${sala}:`, err);
+      }
+    };
+
+    // Handle joining room for specific WA session
+    socket.on("join-session", (sessionId: string) => entrar(sessionId));
+
+    // Handle joining user-specific room for notifications
+    socket.on("join-user-room", (userId: string) => entrar(`user:${userId}`));
   });
 }
