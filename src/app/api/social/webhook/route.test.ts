@@ -48,7 +48,7 @@ describe("POST /api/social/webhook", () => {
     it("válido grava e emite social.message para a sala do usuário", async () => {
         h.gravar.mockResolvedValue({ resultados: [{ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" }], erros: [] });
         expect((await post(corpo, assina(corpo))).status).toBe(200);
-        expect(h.gravar).toHaveBeenCalledWith(expect.objectContaining({ pageOuIgId: "PG1", contatoId: "C1", idExterno: "m1" }));
+        expect(h.gravar).toHaveBeenCalledWith(expect.objectContaining({ pageOuIgId: "PG1", contatoId: "C1", idExterno: "m1" }), expect.objectContaining({ pularPerfil: expect.any(Function) }));
         expect(((globalThis as unknown) as { io: { to: ReturnType<typeof vi.fn> } }).io.to).toHaveBeenCalledWith("social:u1");
         expect(h.emit).toHaveBeenCalledWith("social.message", { conversaId: "cv", mensagemId: "mg" });
     });
