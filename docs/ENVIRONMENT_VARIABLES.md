@@ -119,6 +119,15 @@ Required ONLY if utilizing the `docker-compose.yml` stack deployment.
 | `ADMIN_EMAIL` | **Yes** | — | Email of the default SuperAdmin generated on first boot. |
 | `ADMIN_PASSWORD` | **Yes** | — | Password of the default SuperAdmin generated on first boot. |
 
+## 💬 Inbox unificada (Instagram e Messenger)
+
+| Variable | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `SOCIAL_META_WEBHOOK_VERIFY_TOKEN` | string | — | Texto que você escolhe e cola também no painel da Meta; o CRM o confere na verificação (GET) de `/api/social/webhook`. |
+| `SOCIAL_META_APP_SECRET` | string | — | "Chave secreta do app" da Meta; também valida a assinatura (`X-Hub-Signature-256`) dos eventos. |
+
+**Passos manuais no painel da Meta:** (1) em Webhooks, cadastrar a URL `<BASE_URL>/api/social/webhook` com o token acima; (2) assinar o campo `messages` nos objetos `Page` e `Instagram`; (3) solicitar as permissões `instagram_manage_messages`, `pages_messaging` e `pages_manage_metadata`; (4) reconectar cada conta no CRM, para o novo login conceder as permissões e a Página ser assinada.
+
 ---
 
 <div align="center">

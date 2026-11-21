@@ -8,6 +8,7 @@ import { GRAPH_VERSION } from "./graph";
 export const SCOPES = [
     "pages_show_list", "pages_read_engagement", "pages_manage_posts",
     "instagram_basic", "instagram_content_publish", "business_management",
+    "instagram_manage_messages", "pages_messaging", "pages_manage_metadata",
 ].join(",");
 
 const STATE_TTL_MS = 10 * 60 * 1000;

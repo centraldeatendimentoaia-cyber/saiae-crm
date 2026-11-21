@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { criarEstado, lerEstado, urlDeAutorizacao } from "./oauth";
+import { SCOPES, criarEstado, lerEstado, urlDeAutorizacao } from "./oauth";
+
+describe("SCOPES de mensagens", () => {
+    it("inclui as permissões da inbox", () => {
+        for (const s of ["instagram_manage_messages", "pages_messaging", "pages_manage_metadata"]) expect(SCOPES.split(",")).toContain(s);
+    });
+});
 
 describe("estado do login da Meta", () => {
     const t0 = 1_700_000_000_000;

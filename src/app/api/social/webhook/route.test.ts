@@ -1,0 +1,66 @@
+import { createHmac } from "crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ gravar: vi.fn(), emit: vi.fn() }));
+vi.mock("@/modules/social/inbox/ingest", () => ({ gravarEvento: h.gravar }));
+
+import { GET, POST } from "./route";
+import { NextRequest } from "next/server";
+
+const SEG = "segredo-app";
+const corpo = JSON.stringify({
+    object: "page",
+    entry: [{ id: "PG1", messaging: [{ sender: { id: "C1" }, recipient: { id: "PG1" }, timestamp: 1700000000000, message: { mid: "m1", text: "oi" } }] }],
+});
+const assina = (c: string) => "sha256=" + createHmac("sha256", SEG).update(c).digest("hex");
+const post = (c: string, sig?: string) =>
+    POST(new NextRequest("http://x/api/social/webhook", { method: "POST", body: c, headers: sig ? { "x-hub-signature-256": sig } : {} }));
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.SOCIAL_META_APP_SECRET = SEG;
+    process.env.SOCIAL_META_WEBHOOK_VERIFY_TOKEN = "tok";
+    (globalThis as unknown as { io?: unknown }).io = { to: vi.fn(() => ({ emit: h.emit })) };
+});
+
+describe("GET /api/social/webhook", () => {
+    const get = (q: string) => GET(new NextRequest(`http://x/api/social/webhook?${q}`));
+    it("token correto devolve o challenge", async () => {
+        const r = await get("hub.mode=subscribe&hub.verify_token=tok&hub.challenge=abc");
+        expect(r.status).toBe(200);
+        expect(await r.text()).toBe("abc");
+    });
+    it("token errado dá 403", async () => {
+        expect((await get("hub.mode=subscribe&hub.verify_token=errado&hub.challenge=abc")).status).toBe(403);
+    });
+});
+
+describe("POST /api/social/webhook", () => {
+    it("sem assinatura: 401 e nada gravado", async () => {
+        expect((await post(corpo)).status).toBe(401);
+        expect(h.gravar).not.toHaveBeenCalled();
+    });
+    it("assinatura de outro corpo: 401", async () => {
+        expect((await post(corpo, assina("outro"))).status).toBe(401);
+        expect(h.gravar).not.toHaveBeenCalled();
+    });
+    it("válido grava e emite social.message para a sala do usuário", async () => {
+        h.gravar.mockResolvedValue({ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" });
+        expect((await post(corpo, assina(corpo))).status).toBe(200);
+        expect(h.gravar).toHaveBeenCalledWith(expect.objectContaining({ pageOuIgId: "PG1", contatoId: "C1", idExterno: "m1" }));
+        expect(((globalThis as unknown) as { io: { to: ReturnType<typeof vi.fn> } }).io.to).toHaveBeenCalledWith("social:u1");
+        expect(h.emit).toHaveBeenCalledWith("social.message", { conversaId: "cv", mensagemId: "mg" });
+    });
+    it("reentrega (nova: false) não emite", async () => {
+        h.gravar.mockResolvedValue({ conversaId: "cv", mensagemId: "mg", nova: false, userId: "u1" });
+        expect((await post(corpo, assina(corpo))).status).toBe(200);
+        expect(h.emit).not.toHaveBeenCalled();
+    });
+    it("sem conta correspondente ou erro ao gravar: ainda 200", async () => {
+        h.gravar.mockResolvedValueOnce(null);
+        expect((await post(corpo, assina(corpo))).status).toBe(200);
+        h.gravar.mockRejectedValueOnce(new Error("db"));
+        expect((await post(corpo, assina(corpo))).status).toBe(200);
+        expect(h.emit).not.toHaveBeenCalled();
+    });
+});

@@ -48,6 +48,11 @@ async function call<T = unknown>(method: "GET" | "POST", path: string, token: st
     return json as T;
 }
 
+/** Assina a Página para receber mensagens (webhook). Exige a permissão pages_manage_metadata. */
+export async function assinarPagina(pageId: string, pageToken: string): Promise<void> {
+    await call("POST", `/${pageId}/subscribed_apps`, pageToken, { subscribed_fields: "messages" });
+}
+
 /** Pergunta à Meta se o token ainda vale. needsReconnect = token expirado/revogado ou sem permissão. */
 export async function checkToken(externalId: string, token: string): Promise<{ ok: boolean; needsReconnect: boolean; message?: string }> {
     try {

@@ -14,6 +14,13 @@ const destino = (r: Response) => r.headers.get("location");
 
 beforeEach(() => { h.session = { user: { id: "u1", role: "SUPERADMIN" } }; h.dbRole = "OWNER"; });
 
+describe("proxy: webhook social", () => {
+    it("é público (sem login)", async () => {
+        h.session = null;
+        expect(destino(await go("/api/social/webhook"))).toBeNull();
+    });
+});
+
 describe("proxy: páginas só do SUPERADMIN", () => {
     it("papel vem do banco: token diz SUPERADMIN mas o banco diz OWNER → barra", async () => {
         expect(destino(await go("/dashboard/users"))).toBe("http://localhost/dashboard");
