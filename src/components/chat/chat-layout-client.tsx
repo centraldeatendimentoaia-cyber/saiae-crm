@@ -8,7 +8,8 @@ import { MessageCircle } from "lucide-react";
 import { jidDoTelefone } from "@/lib/telefone-br";
 
 interface ChatLayoutClientProps {
-    sessionId: string;
+    /** Nulo quando o usuário só tem contas de Instagram/Facebook (sem sessão WhatsApp). */
+    sessionId: string | null;
     initialJid?: string;
     /** Conversa de Instagram/Facebook aberta pela rota /dashboard/chat/social/[id]. */
     initialSocialId?: string;
@@ -108,7 +109,7 @@ export function ChatLayoutClient({ sessionId, initialJid, initialSocialId }: Cha
             >
                 {socialId ? (
                     <SocialChatWindow key={socialId} conversaId={socialId} onBack={handleBack} />
-                ) : selectedChat ? (
+                ) : selectedChat && sessionId ? (
                     <ChatWindow
                         sessionId={sessionId}
                         jid={selectedChat.jid}

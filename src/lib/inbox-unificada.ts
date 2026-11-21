@@ -40,3 +40,12 @@ export function foraDaJanela(ultimaEntradaEm: string | Date | null, agora: Date 
     if (!ultimaEntradaEm) return true;
     return agora.getTime() - new Date(ultimaEntradaEm).getTime() > JANELA_MS;
 }
+
+/**
+ * Aplica o resultado de um envio. Reenvio cria uma mensagem nova no servidor: a falhada reenviada
+ * sai da tela (sucesso ou nova falha), para ficar uma bolha só por tentativa. Sem `nova` (erro de rede), nada muda.
+ */
+export function substituirReenvio(atuais: MensagemSocial[], idReenviado: string | undefined, nova: MensagemSocial | null): MensagemSocial[] {
+    if (!nova) return atuais;
+    return mesclarMensagens(idReenviado ? atuais.filter(m => m.id !== idReenviado) : atuais, [nova]);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foraDaJanela, mesclarMensagens, unirConversas, type ItemInbox, type MensagemSocial } from "./inbox-unificada";
+import { foraDaJanela, mesclarMensagens, substituirReenvio, unirConversas, type ItemInbox, type MensagemSocial } from "./inbox-unificada";
 
 const item = (canal: ItemInbox["canal"], id: string, iso: string): ItemInbox => ({
     canal, id, href: `/x/${id}`, nome: id, previa: "", ultimaEm: new Date(iso), naoLidas: 0,
@@ -70,4 +70,36 @@ describe("foraDaJanela", () => {
     it("23h59 está dentro", () => expect(foraDaJanela("2026-01-01T12:01:00Z", agora)).toBe(false));
     it("exatamente 24h está dentro (igual ao servidor)", () => expect(foraDaJanela("2026-01-01T12:00:00Z", agora)).toBe(false));
     it("mais de 24h está fora", () => expect(foraDaJanela("2026-01-01T11:59:59Z", agora)).toBe(true));
+});
+
+describe("substituirReenvio", () => {
+    it("remove a falhada reenviada e põe a nova (sucesso)", () => {
+        const r = substituirReenvio(
+            [msg("a", "2026-01-01T10:00:00Z"), msg("f", "2026-01-01T11:00:00Z", { deMim: true, status: "falhou" })],
+            "f",
+            msg("n", "2026-01-01T12:00:00Z", { deMim: true, status: "enviada" }),
+        );
+        expect(r.map(m => m.id)).toEqual(["a", "n"]);
+    });
+
+    it("nova falha também substitui: fica só uma bolha falhada", () => {
+        const r = substituirReenvio(
+            [msg("f", "2026-01-01T11:00:00Z", { status: "falhou" })],
+            "f",
+            msg("f2", "2026-01-01T12:00:00Z", { status: "falhou" }),
+        );
+        expect(r.map(m => m.id)).toEqual(["f2"]);
+    });
+
+    it("sem mensagem nova (erro de rede) mantém a falhada", () => {
+        const atuais = [msg("f", "2026-01-01T11:00:00Z", { status: "falhou" })];
+        expect(substituirReenvio(atuais, "f", null)).toEqual(atuais);
+    });
+
+    it("sem id reenviado só acrescenta, sem mutar a entrada", () => {
+        const atuais = [msg("a", "2026-01-01T10:00:00Z")];
+        const r = substituirReenvio(atuais, undefined, msg("n", "2026-01-01T12:00:00Z"));
+        expect(r.map(m => m.id)).toEqual(["a", "n"]);
+        expect(atuais).toHaveLength(1);
+    });
 });

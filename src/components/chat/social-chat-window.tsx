@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { AlertTriangle, ArrowLeft, RotateCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { foraDaJanela, mesclarMensagens, type ItemInbox, type MensagemSocial } from "@/lib/inbox-unificada";
+import { foraDaJanela, mesclarMensagens, substituirReenvio, type ItemInbox, type MensagemSocial } from "@/lib/inbox-unificada";
 import { useSocket } from "./socket-context";
 import { CanalIcone } from "./canal-icone";
 
@@ -102,15 +102,20 @@ export function SocialChatWindow({ conversaId, onBack }: { conversaId: string; o
 
     useEffect(() => { fimRef.current?.scrollIntoView({ block: "end" }); }, [mensagens]);
 
-    const enviar = async (conteudo: string) => {
-        if (!conteudo.trim() || enviando) return false;
+    // Ref (não só estado): bloqueia duplo clique antes do próximo render.
+    const enviandoRef = useRef(false);
+
+    const enviar = async (conteudo: string, idReenviado?: string) => {
+        if (!conteudo.trim() || enviandoRef.current) return false;
+        enviandoRef.current = true;
         setEnviando(true);
         try {
             const res = await fetch(`${base(conversaId)}/mensagens`, {
                 method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto: conteudo }),
             });
             const json = await res.json().catch(() => null);
-            if (json?.data?.id) setMensagens(prev => mesclarMensagens(prev, [json.data as MensagemSocial]));
+            const nova = json?.data?.id ? (json.data as MensagemSocial) : null;
+            setMensagens(prev => substituirReenvio(prev, idReenviado, nova));
             // Falha de envio volta HTTP 200 com status:false: checar o corpo, não só res.ok.
             if (!res.ok || !json?.status) { toast.error(json?.message || "Não foi possível enviar a mensagem."); return false; }
             return true;
@@ -119,6 +124,7 @@ export function SocialChatWindow({ conversaId, onBack }: { conversaId: string; o
             toast.error("Não foi possível enviar a mensagem. Verifique sua conexão.");
             return false;
         } finally {
+            enviandoRef.current = false;
             setEnviando(false);
         }
     };
@@ -168,7 +174,7 @@ export function SocialChatWindow({ conversaId, onBack }: { conversaId: string; o
                                 {m.status === "falhou" && (
                                     <>
                                         <span className="font-medium">Não enviada</span>
-                                        <button type="button" onClick={() => enviar(m.conteudo || "")} disabled={enviando || fora}
+                                        <button type="button" onClick={() => enviar(m.conteudo || "", m.id)} disabled={enviando || fora}
                                             className="inline-flex items-center gap-1 underline rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 disabled:no-underline">
                                             <RotateCw className="h-3 w-3" aria-hidden="true" /> Reenviar
                                         </button>

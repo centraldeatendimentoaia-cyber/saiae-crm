@@ -128,6 +128,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid, onSelectSocial,
     }, [selectedJid, sessionId]);
 
     const fetchChats = useCallback(async (cursor?: string, append = false) => {
+        if (!sessionId) { setLoading(false); return; }
         if (fetchingRef.current) return;
         fetchingRef.current = true;
         try {
@@ -177,7 +178,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid, onSelectSocial,
 
     useEffect(() => {
         const socket = getSocket();
-        if (!socket) return;
+        if (!socket || !sessionId) return;
         const onConnect = () => joinSession(sessionId);
         if (socket.connected) joinSession(sessionId);
         socket.on("connect", onConnect);
@@ -272,7 +273,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid, onSelectSocial,
                 if (!chat) return null;
                 return (
                     <div className="relative">
-                        <ChatRow key={chat.jid} chat={chat} isSelected={selectedJid === chat.jid && !selectedSocialId} onSelect={onSelectChat} sessionId={sessionId} labelDots={chatLabelMap.get(chat.jid) || []} />
+                        <ChatRow key={chat.jid} chat={chat} isSelected={selectedJid === chat.jid && !selectedSocialId} onSelect={onSelectChat} sessionId={sessionId ?? ""} labelDots={chatLabelMap.get(chat.jid) || []} />
                         <span className="absolute left-[38px] bottom-2 rounded-full bg-background p-0.5 pointer-events-none"><CanalIcone canal="whatsapp" className="h-3 w-3" /></span>
                     </div>
                 );
@@ -310,10 +311,10 @@ export function ChatList({ sessionId, onSelectChat, selectedJid, onSelectSocial,
                         Conversas
                         {itens.length > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({itens.length})</span>}
                     </h3>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg"
+                    {sessionId && <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg"
                         onClick={() => setIsNewChatOpen(!isNewChatOpen)}>
                         {isNewChatOpen ? <X className="h-4 w-4" /> : <MessageSquarePlus className="h-4 w-4" />}
-                    </Button>
+                    </Button>}
                 </div>
 
                 <div className="relative">

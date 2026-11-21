@@ -34,7 +34,8 @@ interface LabelData {
 }
 
 export interface ChatListProps {
-    sessionId: string;
+    /** Sem sessão WhatsApp (só Instagram/Facebook): a lista mostra apenas as conversas sociais. */
+    sessionId: string | null;
     onSelectChat: (jid: string, name?: string) => void;
     selectedJid?: string;
     /** Abre uma conversa de Instagram/Facebook (inbox unificada). */
