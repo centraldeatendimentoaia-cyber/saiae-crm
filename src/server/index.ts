@@ -43,7 +43,7 @@ app.prepare().then(() => {
     path: "/api/socket/io",
     addTrailingSlash: false,
     cors: {
-      origin: "*",
+      origin: process.env.BASE_URL || process.env.NEXTAUTH_URL || dev,
       methods: ["GET", "POST"]
     }
   });

@@ -40,7 +40,7 @@ export function ChatWindow({ sessionId, jid, name, onBack }: ChatWindowProps) {
     // Context menu state
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
-    const { getSocket, joinSession } = useSocket();
+    const { getSocket, joinSession, reconnectCount } = useSocket();
     const getDateLabel = useDateLabel();
 
     const scrollToBottom = useCallback((smooth = true) => {
@@ -63,6 +63,9 @@ export function ChatWindow({ sessionId, jid, name, onBack }: ChatWindowProps) {
     }, [sessionId, jid]);
 
     useEffect(() => { setMessages([]); setOldestTimestamp(null); setHasMore(false); fetchMessages(); }, [fetchMessages]);
+
+    // Voltou do offline: recarrega a conversa aberta.
+    useEffect(() => { if (reconnectCount > 0) fetchMessages(); }, [reconnectCount, fetchMessages]);
 
     // Auto focus input when chat changes and finished loading
     useEffect(() => {

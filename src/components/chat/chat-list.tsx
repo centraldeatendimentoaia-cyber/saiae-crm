@@ -33,7 +33,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
     // Label dots per JID — {colorHex}[]
     const [chatLabelMap, setChatLabelMap] = useState<Map<string, {colorHex: string}[]>>(new Map());
 
-    const { getSocket, joinSession } = useSocket();
+    const { getSocket, joinSession, reconnectCount } = useSocket();
     const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cursorRef = useRef<string | undefined>(undefined);
     const chatsRef = useRef<ChatContact[]>(chats);
@@ -88,6 +88,9 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
     useEffect(() => { setChats([]); setHasMore(true); cursorRef.current = undefined; fetchChats(); }, [fetchChats]);
 
     // Recarga com atraso: várias mensagens seguidas viram uma consulta só.
+    // Voltou do offline: recarrega a lista (mensagens podem ter chegado sem o socket).
+    useEffect(() => { if (reconnectCount > 0) recarregarRef.current?.(); }, [reconnectCount]);
+
     useEffect(() => {
         recarregarRef.current = () => {
             if (recarregarTimerRef.current) clearTimeout(recarregarTimerRef.current);

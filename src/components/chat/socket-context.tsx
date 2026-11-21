@@ -6,11 +6,13 @@ import { io, Socket } from "socket.io-client";
 type SocketContextValue = {
     getSocket: () => Socket | null;
     joinSession: (sessionId: string) => void;
+    reconnectCount: number;
 };
 
 const SocketContext = createContext<SocketContextValue>({
     getSocket: () => null,
     joinSession: () => {},
+    reconnectCount: 0,
 });
 
 export function useSocket() {
@@ -20,6 +22,9 @@ export function useSocket() {
 export function SocketProvider({ children }: { children: React.ReactNode }) {
     const socketRef = useRef<Socket | null>(null);
     const [ready, setReady] = useState(false);
+    // Conta reconexões (o primeiro connect não conta) para as telas recarregarem o que perderam offline.
+    const [reconnectCount, setReconnectCount] = useState(0);
+    const jaConectouRef = useRef(false);
 
     useEffect(() => {
         const socket = io({
@@ -30,6 +35,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
         socket.on("connect", () => {
             setReady(true);
+            if (jaConectouRef.current) setReconnectCount(c => c + 1);
+            jaConectouRef.current = true;
         });
 
         socket.on("disconnect", () => {
@@ -54,7 +61,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     };
 
     return (
-        <SocketContext.Provider value={{ getSocket, joinSession }}>
+        <SocketContext.Provider value={{ getSocket, joinSession, reconnectCount }}>
             {children}
         </SocketContext.Provider>
     );
