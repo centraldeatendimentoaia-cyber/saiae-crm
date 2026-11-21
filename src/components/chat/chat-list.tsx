@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { MessageSquarePlus, Search, MessageCircle, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { unirConversas, type ItemInbox } from "@/lib/inbox-unificada";
+import { unirConversas, rotuloContato, conversaCasaBusca, type ItemInbox } from "@/lib/inbox-unificada";
 import { CanalIcone } from "./canal-icone";
 import { getChatsStatus, markChatRead } from "@/app/dashboard/chat/actions";
 import { useSocket } from "./socket-context";
@@ -253,11 +253,12 @@ export function ChatList({ sessionId, onSelectChat, selectedJid, onSelectSocial,
             previa: c.lastMessage?.content ?? "", ultimaEm: new Date(c.lastMessage?.timestamp ?? 0), naoLidas: c.unread ?? 0,
         }));
         const doSocial: ItemInbox[] = social
+            .filter(c => conversaCasaBusca(rotuloContato(c.contatoNome, c.canal, c.contatoId), c.contatoId, q))
             .map(c => ({
-                canal: c.canal, id: c.id, href: `/dashboard/chat/social/${c.id}`, nome: c.contatoNome || (c.canal === "facebook" ? "Contato do Facebook" : "Contato do Instagram"),
+                canal: c.canal, id: c.id, href: `/dashboard/chat/social/${c.id}`, nome: rotuloContato(c.contatoNome, c.canal, c.contatoId),
                 previa: c.ultimaPrevia ?? "", ultimaEm: new Date(c.ultimaMensagemEm), naoLidas: c.naoLidas,
             }) satisfies ItemInbox)
-            .filter(i => !q || i.nome.toLowerCase().includes(q));
+            ;
         return unirConversas(doWhatsapp, doSocial);
     }, [chats, social, searchQuery]);
     const chatPorJid = useMemo(() => new Map(chats.map(c => [c.jid, c])), [chats]);

@@ -8,6 +8,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BODY_BYTES = 1_000_000;
+/** Passado esse tempo desde o início do POST, não busca mais perfis (a Meta desiste de esperar em ~20 s). */
+const ORCAMENTO_PERFIL_MS = 8000;
 const TAG = "SocialWebhook";
 
 /** Lê o corpo contando bytes e aborta ao passar do limite (não confia em Content-Length). Devolve null se estourou. */
@@ -83,6 +85,7 @@ export async function POST(request: NextRequest) {
     // idempotente, então os já gravados não duplicam. Qualquer outro erro é determinístico (reenviar não adianta): só loga e descarta.
     // Nunca loga err.message: pode conter o texto da mensagem do usuário.
     let transitorio = false;
+    const inicio = Date.now();
     const registrarErro = (err: unknown) => {
         const retry = erroTransitorio(err);
         if (retry) transitorio = true;
@@ -90,9 +93,10 @@ export async function POST(request: NextRequest) {
     };
     for (const evento of eventos) {
         try {
-            const { resultados, erros } = await gravarEventoParaContas(evento);
-            for (const r of resultados) if (r.nova) global.io?.to(`social:${r.userId}`).emit("social.message", { conversaId: r.conversaId, mensagemId: r.mensagemId });
+            const { resultados, erros } = await gravarEventoParaContas(evento, { pularPerfil: () => Date.now() - inicio > ORCAMENTO_PERFIL_MS });
+            // Erros primeiro: uma exceção no emit não pode perder o 500 de um erro transitório.
             for (const err of erros) registrarErro(err);
+            for (const r of resultados) if (r.nova) global.io?.to(`social:${r.userId}`).emit("social.message", { conversaId: r.conversaId, mensagemId: r.mensagemId });
         } catch (err) {
             registrarErro(err);
         }

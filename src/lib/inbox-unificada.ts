@@ -99,3 +99,14 @@ export function imagemSegura(url: string | null | undefined): string | null {
         return null;
     }
 }
+
+/** Rótulo de contato sem nome: distingue conversas pelos 4 últimos dígitos do id. */
+export function rotuloContato(nome: string | null | undefined, canal: string, contatoId: string): string {
+    return nome || `Contato do ${canal === "facebook" ? "Facebook" : "Instagram"} · ${contatoId.slice(-4)}`;
+}
+
+/** Busca na lista: compara o rótulo exibido e também o id do contato. */
+export function conversaCasaBusca(rotulo: string, contatoId: string, consulta: string): boolean {
+    const q = consulta.trim().toLowerCase();
+    return !q || rotulo.toLowerCase().includes(q) || contatoId.toLowerCase().includes(q);
+}

@@ -265,6 +265,25 @@ describe("gravarEventoParaContas: perfil do contato", () => {
         await gravarEvento({ ...base, idExterno: "mid.2" });
         expect(perfil.buscar).not.toHaveBeenCalled();
     });
+    it("duas contas: perfis em paralelo, uma pendurada não atrasa além de 3 s e a outra grava o nome", async () => {
+        vi.useFakeTimers();
+        try {
+            db.contas.splice(0, Infinity, conta({ id: "a1", userId: "u1", createdAt: 1 }), conta({ id: "a2", userId: "u2", createdAt: 2 }));
+            perfil.buscar.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({ nome: "Fabi" });
+            const p = gravarEventoParaContas(base);
+            await vi.advanceTimersByTimeAsync(3000);
+            const r = await p;
+            expect(r.resultados).toHaveLength(2);
+            expect(db.conversas.map((c) => c.contatoNome)).toEqual([undefined, "Fabi"]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+    it("orçamento esgotado (pularPerfil): grava sem buscar perfil", async () => {
+        const r = await gravarEventoParaContas(base, { pularPerfil: () => true });
+        expect(r.resultados).toHaveLength(1);
+        expect(perfil.buscar).not.toHaveBeenCalled();
+    });
     it("timeout: busca pendurada é abandonada em 3 s e a mensagem segue gravada", async () => {
         vi.useFakeTimers();
         try {

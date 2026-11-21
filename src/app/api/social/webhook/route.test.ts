@@ -70,6 +70,11 @@ describe("POST /api/social/webhook", () => {
         expect((await post(corpo, assina(corpo))).status).toBe(500);
         expect(h.emit).toHaveBeenCalledTimes(1);
     });
+    it("exceção no emit não perde o 500 do erro transitório", async () => {
+        h.gravar.mockResolvedValue({ resultados: [{ conversaId: "c2", mensagemId: "m2", nova: true, userId: "u2" }], erros: [new Prisma.PrismaClientKnownRequestError("x", { code: "P1001", clientVersion: "x" })] });
+        h.emit.mockImplementationOnce(() => { throw new Error("socket"); });
+        expect((await post(corpo, assina(corpo))).status).toBe(500);
+    });
     it("sem conta correspondente: 200", async () => {
         h.gravar.mockResolvedValueOnce({ resultados: [], erros: [] });
         expect((await post(corpo, assina(corpo))).status).toBe(200);

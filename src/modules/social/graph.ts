@@ -1,6 +1,6 @@
 /**
  * Cliente mínimo da Graph API da Meta (Instagram Business + Página do Facebook).
- * Os tokens vão no corpo do POST (nunca na URL) para não aparecerem em logs.
+ * Os tokens vão no corpo do POST ou, nos GET de perfil, no header Authorization (nunca na URL) para não aparecerem em logs.
  */
 import { logger } from "@/lib/logger";
 
@@ -35,13 +35,15 @@ interface GraphId { id: string }
 interface GraphPostId { id?: string; post_id?: string }
 interface GraphErrorBody { error?: { error_user_msg?: string; message?: string; code?: number; error_subcode?: number } }
 
-async function call<T = unknown>(method: "GET" | "POST", path: string, token: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
+async function call<T = unknown>(method: "GET" | "POST", path: string, token: string, params: Params = {}, opts: { signal?: AbortSignal; bearer?: boolean } = {}): Promise<T> {
+    const { signal, bearer } = opts;
     const body = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined) body.set(k, String(v));
-    body.set("access_token", token);
+    if (!bearer) body.set("access_token", token);
 
     const url = method === "GET" ? `${BASE}${path}?${body}` : `${BASE}${path}`;
-    const res = await fetch(url, method === "GET" ? { signal } : { method, body, signal });
+    const headers = bearer ? { Authorization: `Bearer ${token}` } : undefined;
+    const res = await fetch(url, method === "GET" ? { signal, headers } : { method, body, signal, headers });
     const json = (await res.json().catch(() => ({}))) as GraphErrorBody;
     if (!res.ok || json?.error) {
         const e = json?.error || {};
@@ -69,7 +71,7 @@ export async function buscarPerfilContato(opts: { contatoId: string; pageToken: 
     const fields = opts.canal === "instagram" ? "name,username,profile_pic" : "first_name,last_name,profile_pic";
     try {
         const r = await call<{ name?: string; username?: string; first_name?: string; last_name?: string; profile_pic?: string }>(
-            "GET", `/${opts.contatoId}`, opts.pageToken, { fields }, opts.signal);
+            "GET", `/${opts.contatoId}`, opts.pageToken, { fields }, { signal: opts.signal, bearer: true });
         const nome = r.name?.trim() || [r.first_name, r.last_name].filter(Boolean).join(" ").trim() || (r.username ? `@${r.username}` : undefined);
         const avatar = r.profile_pic?.startsWith("https://") ? r.profile_pic : undefined;
         return nome || avatar ? { nome, avatar } : null;

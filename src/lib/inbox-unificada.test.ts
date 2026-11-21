@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classificarRespostaEnvio, removerReenviada, foraDaJanela, imagemSegura, margemCatchUp, proximaPaginaCatchUp, mesclarMensagens, substituirReenvio, unirConversas, type ItemInbox, type MensagemSocial } from "./inbox-unificada";
+import { classificarRespostaEnvio, removerReenviada, foraDaJanela, imagemSegura, margemCatchUp, proximaPaginaCatchUp, mesclarMensagens, substituirReenvio, unirConversas, type ItemInbox, type MensagemSocial , rotuloContato, conversaCasaBusca } from "./inbox-unificada";
 
 const item = (canal: ItemInbox["canal"], id: string, iso: string): ItemInbox => ({
     canal, id, href: `/x/${id}`, nome: id, previa: "", ultimaEm: new Date(iso), naoLidas: 0,
@@ -153,5 +153,19 @@ describe("removerReenviada", () => {
         const atuais = [m("a"), m("b")];
         expect(removerReenviada(atuais, "a").map(x => x.id)).toEqual(["b"]);
         expect(removerReenviada(atuais, undefined)).toBe(atuais);
+    });
+});
+
+describe("rotuloContato e conversaCasaBusca", () => {
+    it("usa o nome quando existe", () => expect(rotuloContato("Ana", "instagram", "1234567")).toBe("Ana"));
+    it("sem nome, rotula pelo canal e pelos 4 últimos dígitos", () => {
+        expect(rotuloContato(null, "instagram", "17841400000")).toBe("Contato do Instagram · 0000");
+        expect(rotuloContato(null, "facebook", "9876543")).toBe("Contato do Facebook · 6543");
+    });
+    it("busca compara o rótulo e o id completo do contato", () => {
+        expect(conversaCasaBusca("Ana", "17841400000", "ana")).toBe(true);
+        expect(conversaCasaBusca("Contato do Instagram · 0000", "17841400000", "1784140")).toBe(true);
+        expect(conversaCasaBusca("Ana", "1", "bia")).toBe(false);
+        expect(conversaCasaBusca("Ana", "1", "  ")).toBe(true);
     });
 });

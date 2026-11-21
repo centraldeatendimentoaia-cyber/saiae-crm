@@ -14,6 +14,8 @@ describe("buscarPerfilContato", () => {
         const url = String(f.mock.calls[0][0]);
         expect(url).toContain("/123?");
         expect(url).toContain("fields=name%2Cusername%2Cprofile_pic");
+        expect(url).not.toContain("TOK");
+        expect(f.mock.calls[0][1].headers).toEqual({ Authorization: "Bearer TOK" });
     });
     it("Instagram sem name cai para @username", async () => {
         vi.stubGlobal("fetch", resposta({ username: "ana" }));

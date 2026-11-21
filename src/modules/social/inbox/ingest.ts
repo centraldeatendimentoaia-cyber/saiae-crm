@@ -33,16 +33,21 @@ export type ResultadoGravacao = { conversaId: string; mensagemId: string; nova: 
  * Grava o evento em TODAS as contas conectadas que correspondem ao id (cada usuário com sua conversa e seu contador).
  * Falha de uma conta não impede as outras: os erros voltam em `erros` para o chamador classificar (transitório x venenoso).
  */
-export async function gravarEventoParaContas(e: EventoMensagem): Promise<{ resultados: ResultadoGravacao[]; erros: unknown[] }> {
+export async function gravarEventoParaContas(e: EventoMensagem, opcoes: { pularPerfil?: () => boolean } = {}): Promise<{ resultados: ResultadoGravacao[]; erros: unknown[] }> {
     const resultados: ResultadoGravacao[] = [];
     const erros: unknown[] = [];
+    const pendentes: Parameters<typeof completarPerfil>[] = [];
     for (const conta of await acharContas(e.pageOuIgId)) {
         try {
-            resultados.push(await gravarNaConta(e, conta));
+            const { resultado, conversa } = await registrar(e, conta);
+            resultados.push(resultado);
+            if (!conversa.contatoNome) pendentes.push([conta, conversa]);
         } catch (err) {
             erros.push(err);
         }
     }
+    // Perfis em paralelo entre as contas (nunca lançam); o chamador só emite depois, para a interface já receber o nome.
+    if (!opcoes.pularPerfil?.()) await Promise.all(pendentes.map((p) => completarPerfil(...p)));
     return { resultados, erros };
 }
 
@@ -77,13 +82,6 @@ async function completarPerfil(conta: Conta, conversa: { id: string; canal: stri
     } finally {
         clearTimeout(timer);
     }
-}
-
-async function gravarNaConta(e: EventoMensagem, conta: Conta): Promise<ResultadoGravacao> {
-    const { resultado, conversa } = await registrar(e, conta);
-    // Fora da transação e antes do emit, para a interface já receber o nome.
-    if (!conversa.contatoNome) await completarPerfil(conta, conversa);
-    return resultado;
 }
 
 async function registrar(e: EventoMensagem, conta: Conta) {

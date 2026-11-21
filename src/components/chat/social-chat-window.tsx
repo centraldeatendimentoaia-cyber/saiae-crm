@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { AlertTriangle, ArrowLeft, RotateCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { classificarRespostaEnvio, removerReenviada, foraDaJanela, imagemSegura, margemCatchUp, mesclarMensagens, proximaPaginaCatchUp, substituirReenvio, type ItemInbox, type MensagemSocial } from "@/lib/inbox-unificada";
+import { classificarRespostaEnvio, removerReenviada, foraDaJanela, imagemSegura, rotuloContato, margemCatchUp, mesclarMensagens, proximaPaginaCatchUp, substituirReenvio, type ItemInbox, type MensagemSocial } from "@/lib/inbox-unificada";
 import { useSocket } from "./socket-context";
 import { CanalIcone } from "./canal-icone";
 
@@ -154,7 +154,7 @@ export function SocialChatWindow({ conversaId, onBack }: { conversaId: string; o
 
     const aoEnviar = async () => { if (await enviar(texto)) setTexto(""); };
 
-    const nome = conversa?.contatoNome || (conversa ? (conversa.canal === "facebook" ? "Contato do Facebook" : "Contato do Instagram") : "Conversa");
+    const nome = conversa ? rotuloContato(conversa.contatoNome, conversa.canal, conversa.contatoId) : "Conversa";
     const fora = !!conversa && foraDaJanela(conversa.ultimaEntradaEm);
 
     return (
