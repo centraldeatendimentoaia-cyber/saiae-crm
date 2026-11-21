@@ -8,7 +8,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const user = await getAuthenticatedUser(request);
     if (!user) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
     const { id } = await params;
-    if (!(await buscarConversaAutorizada(id, user.id, isAdmin(user.role)))) return NextResponse.json({ status: false, message: "Not found" }, { status: 404 });
+    const conversa = await buscarConversaAutorizada(id, user.id, isAdmin(user.role));
+    if (!conversa) return NextResponse.json({ status: false, message: "Not found" }, { status: 404 });
+    // Administrador que só espia conversa alheia não zera o contador do dono.
+    if (conversa.socialAccount.userId !== user.id) return NextResponse.json({ status: true });
     await prisma.socialConversa.update({ where: { id }, data: { naoLidas: 0 } });
     return NextResponse.json({ status: true });
 }

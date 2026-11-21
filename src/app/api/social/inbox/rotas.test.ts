@@ -5,6 +5,8 @@ const h = vi.hoisted(() => ({
     user: null as any,
     conversa: null as any,
     enviar: vi.fn(),
+    findMany: vi.fn(async (_a: unknown) => [] as unknown[]),
+    update: vi.fn(async (_a: unknown) => ({})),
 }));
 
 vi.mock("@/lib/api-auth", () => ({
@@ -13,7 +15,7 @@ vi.mock("@/lib/api-auth", () => ({
 }));
 vi.mock("@/lib/prisma", () => ({
     prisma: {
-        socialConversa: { findMany: async () => [], update: async () => ({}) },
+        socialConversa: { findMany: h.findMany, update: h.update },
         socialMensagem: { findMany: async () => [] },
     },
 }));
@@ -29,6 +31,7 @@ vi.mock("@/modules/social/inbox/enviar", () => {
 import { GET as listar } from "./conversas/route";
 import { GET as mensagens, POST as enviar } from "./conversas/[id]/mensagens/route";
 import { POST as lida } from "./conversas/[id]/lida/route";
+import { GET as detalhe } from "./conversas/[id]/route";
 
 const ctx = { params: Promise.resolve({ id: "c1" }) };
 const req = (url: string, corpo?: unknown) =>
@@ -36,8 +39,10 @@ const req = (url: string, corpo?: unknown) =>
 
 beforeEach(() => {
     h.user = { id: "u1", role: "OWNER" };
-    h.conversa = { id: "c1", userId: "u1" };
+    h.conversa = { id: "c1", userId: "u1", canal: "instagram", contatoNome: "Ana", contatoId: "ig1", ultimaEntradaEm: null, socialAccount: { userId: "u1", name: "Loja", nickname: null, accessToken: "segredo" } };
     h.enviar.mockReset();
+    h.findMany.mockClear();
+    h.update.mockClear();
 });
 
 describe("rotas da inbox social", () => {
@@ -73,6 +78,35 @@ describe("rotas da inbox social", () => {
         const res = await enviar(req("/m", { texto: "oi" }), ctx);
         expect(res.status).toBe(200);
         expect(await res.json()).toMatchObject({ status: false, message: "Passaram mais de 24 horas", data: { status: "falhou" } });
+    });
+
+    it("lista só as contas do próprio usuário, inclusive para o administrador", async () => {
+        h.user = { id: "adm", role: "SUPERADMIN" };
+        await listar(req("/api/social/inbox/conversas"));
+        expect(h.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { socialAccount: { userId: "adm" } } }));
+    });
+
+    it("lida: dono zera naoLidas; administrador em conversa alheia não altera", async () => {
+        expect((await lida(req("/l", {}), ctx)).status).toBe(200);
+        expect(h.update).toHaveBeenCalledTimes(1);
+        h.update.mockClear();
+        h.user = { id: "adm", role: "SUPERADMIN" };
+        h.conversa = { ...h.conversa, userId: "adm" }; // autorizada pelo mock, mas a conta é do u1
+        expect((await lida(req("/l", {}), ctx)).status).toBe(200);
+        expect(h.update).not.toHaveBeenCalled();
+    });
+
+    it("GET da conversa: 401, 404 para alheia e 200 sem vazar o token", async () => {
+        h.user = null;
+        expect((await detalhe(req("/c"), ctx)).status).toBe(401);
+        h.user = { id: "u2", role: "OWNER" };
+        expect((await detalhe(req("/c"), ctx)).status).toBe(404);
+        h.user = { id: "u1", role: "OWNER" };
+        const res = await detalhe(req("/c"), ctx);
+        expect(res.status).toBe(200);
+        const json = await res.json();
+        expect(json.data).toMatchObject({ id: "c1", canal: "instagram", contatoNome: "Ana", contaNome: "Loja" });
+        expect(JSON.stringify(json)).not.toContain("segredo");
     });
 
     it("400 para 'depois' inválido", async () => {

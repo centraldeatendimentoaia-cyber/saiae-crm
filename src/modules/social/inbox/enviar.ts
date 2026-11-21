@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { logger } from "@/lib/logger";
 import { decryptToken } from "../crypto";
 import { enviarTexto, GraphError } from "../graph";
 
@@ -23,7 +24,7 @@ export class ConversaNaoEncontrada extends Error {
 export async function buscarConversaAutorizada(conversaId: string, userId: string, admin = false) {
     return prisma.socialConversa.findFirst({
         where: { id: conversaId, ...(admin ? {} : { socialAccount: { userId } }) },
-        include: { socialAccount: { select: { id: true, userId: true, pageId: true, accessToken: true } } },
+        include: { socialAccount: { select: { id: true, userId: true, pageId: true, accessToken: true, name: true, nickname: true } } },
     });
 }
 
@@ -79,9 +80,15 @@ export async function enviarMensagemSocial(opts: { conversaId: string; userId: s
             });
         } catch (e) {
             // o eco chegou antes de gravarmos: a mensagem já existe
-            if ((e as { code?: string }).code !== "P2002") throw e;
-            const existente = await prisma.socialMensagem.findUnique({ where: { conversaId_idExterno: { conversaId: conversa.id, idExterno: meta } } });
-            if (!existente) throw e;
+            const existente =
+                (e as { code?: string }).code === "P2002"
+                    ? await prisma.socialMensagem.findUnique({ where: { conversaId_idExterno: { conversaId: conversa.id, idExterno: meta } } })
+                    : null;
+            if (!existente) {
+                // A Meta já entregou: lançar faria o usuário reenviar e duplicar. O eco do webhook grava a mensagem depois.
+                logger.error("SocialInbox", `mensagem enviada, mas não gravada (código ${(e as { code?: string }).code ?? "desconhecido"})`);
+                return { mensagem: null, erro: "Mensagem enviada, mas ainda não registrada; ela aparecerá em instantes." };
+            }
             mensagem = existente;
         }
     }

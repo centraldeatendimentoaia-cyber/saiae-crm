@@ -29,9 +29,10 @@ export function setupSocket(io: Server) {
       try {
         if (!(await podeEntrarNaSala(user, sala))) return;
         socket.join(sala);
-        logger.debug("Socket", `Socket ${socket.id} joined room: ${sala}`);
+        logger.debug("Socket", `Socket ${socket.id} entrou em uma sala (${sala.length} caracteres)`);
       } catch (err) {
-        logger.error("Socket", `Falha ao validar entrada na sala ${sala}:`, err);
+        // A sala vem do cliente: não vai para o log.
+        logger.error("Socket", "Falha ao validar entrada na sala:", err);
       }
     };
 

@@ -1,4 +1,5 @@
-import { decode } from "@auth/core/jwt";
+import { decode } from "next-auth/jwt";
+import { prisma } from "@/lib/prisma";
 import { canAccessSession } from "@/lib/api-auth";
 
 const NOMES_COOKIE = ["__Secure-authjs.session-token", "authjs.session-token"];
@@ -11,7 +12,7 @@ function lerCookie(cabecalho: string, nome: string): string | undefined {
     return undefined;
 }
 
-/** Decodifica o JWT de sessão do NextAuth a partir do cookie do handshake. Retorna null se ausente ou inválido. */
+/** Decodifica o JWT de sessão do NextAuth a partir do cookie do handshake e confere o usuário no banco (o role vem de lá). Retorna null se ausente, inválido ou usuário inexistente. */
 export async function autenticarSocket(cookieHeader: string | undefined): Promise<{ userId: string; role: string } | null> {
     const secret = process.env.AUTH_SECRET;
     if (!cookieHeader || !secret) return null;
@@ -21,9 +22,11 @@ export async function autenticarSocket(cookieHeader: string | undefined): Promis
         try {
             // No Auth.js v5 o salt do JWT é o próprio nome do cookie.
             const token = await decode({ token: decodeURIComponent(valor), secret, salt: nome });
-            if (token?.id) return { userId: String(token.id), role: String(token.role ?? "") };
+            if (!token?.id) continue;
+            const usuario = await prisma.user.findUnique({ where: { id: String(token.id) }, select: { role: true } });
+            return usuario ? { userId: String(token.id), role: String(usuario.role) } : null;
         } catch {
-            // token inválido: tenta o próximo nome
+            // token inválido ou banco indisponível: tenta o próximo nome (no fim, nega)
         }
     }
     return null;

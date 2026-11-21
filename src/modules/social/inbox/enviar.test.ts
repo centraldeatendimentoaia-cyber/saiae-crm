@@ -6,10 +6,12 @@ const h = vi.hoisted(() => ({
     updates: [] as any[],
     emit: vi.fn(),
     enviarTexto: vi.fn(),
+    falhaCriar: null as null | { code?: string },
 }));
 
 vi.mock("@/lib/prisma", () => {
     const criar = async ({ data }: any) => {
+        if (h.falhaCriar && data.status === "enviada") throw Object.assign(new Error("conteudo secreto do banco"), h.falhaCriar);
         if (h.mensagens.some((m) => m.conversaId === data.conversaId && m.idExterno === data.idExterno)) {
             throw Object.assign(new Error("dup"), { code: "P2002" });
         }
@@ -61,6 +63,7 @@ beforeEach(() => {
     h.updates = [];
     h.emit.mockClear();
     h.enviarTexto.mockReset();
+    h.falhaCriar = null;
     (global as any).io = { to: vi.fn(() => ({ emit: h.emit })) };
     h.conversa = {
         id: "c1",
@@ -103,6 +106,16 @@ describe("enviarMensagemSocial", () => {
         const r = await enviarMensagemSocial({ conversaId: "c1", userId: "u1", texto: "oi" });
         expect(r.mensagem.id).toBe("eco");
         expect(h.mensagens).toHaveLength(1);
+    });
+
+    it("envio feito mas gravação falhou: não lança, devolve mensagem null e erro, sem emitir", async () => {
+        h.enviarTexto.mockResolvedValue({ idExterno: "mid.5" });
+        h.falhaCriar = { code: "P1001" };
+        const r = await enviarMensagemSocial({ conversaId: "c1", userId: "u1", texto: "oi" });
+        expect(r.mensagem).toBeNull();
+        expect(r.erro).toMatch(/enviada, mas ainda não registrada/);
+        expect(h.emit).not.toHaveBeenCalled();
+        expect(h.mensagens).toHaveLength(0);
     });
 
     it("fora da janela grava falhou sem chamar a Graph", async () => {

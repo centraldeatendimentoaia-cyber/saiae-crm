@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { encode } from "@auth/core/jwt";
+import { encode } from "next-auth/jwt";
 
+const h = vi.hoisted(() => ({ findUnique: vi.fn() }));
 vi.mock("@/lib/api-auth", () => ({ canAccessSession: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: h.findUnique } } }));
 
 import { canAccessSession } from "@/lib/api-auth";
 import { autenticarSocket, podeEntrarNaSala } from "./socket-auth";
@@ -16,6 +18,8 @@ async function cookieAssinado(segredo: string, nome = COOKIE) {
 
 beforeEach(() => {
     process.env.AUTH_SECRET = SEGREDO;
+    h.findUnique.mockReset();
+    h.findUnique.mockResolvedValue({ role: "ADMIN" });
 });
 
 describe("autenticarSocket", () => {
@@ -29,6 +33,17 @@ describe("autenticarSocket", () => {
 
     it("JWT válido retorna userId e role", async () => {
         expect(await autenticarSocket(await cookieAssinado(SEGREDO))).toEqual({ userId: "u1", role: "ADMIN" });
+    });
+
+    it("usa o role do banco, não o do JWT", async () => {
+        h.findUnique.mockResolvedValue({ role: "USER" });
+        expect(await autenticarSocket(await cookieAssinado(SEGREDO))).toEqual({ userId: "u1", role: "USER" });
+        expect(h.findUnique).toHaveBeenCalledWith({ where: { id: "u1" }, select: { role: true } });
+    });
+
+    it("usuário removido do banco é recusado", async () => {
+        h.findUnique.mockResolvedValue(null);
+        expect(await autenticarSocket(await cookieAssinado(SEGREDO))).toBeNull();
     });
 
     it("aceita o cookie com prefixo __Secure-", async () => {
