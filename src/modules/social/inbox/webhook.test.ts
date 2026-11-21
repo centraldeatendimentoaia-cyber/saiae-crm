@@ -1,6 +1,7 @@
 import { createHmac } from "crypto";
 import { describe, expect, it } from "vitest";
-import { extrairEventos, verificarAssinatura } from "./webhook";
+import { Prisma } from "@prisma/client";
+import { erroTransitorio, extrairEventos, verificarAssinatura } from "./webhook";
 
 const assina = (corpo: string, segredo: string) => "sha256=" + createHmac("sha256", segredo).update(corpo).digest("hex");
 
@@ -57,5 +58,25 @@ describe("extrairEventos", () => {
     it("lixo não lança erro", () => {
         expect(extrairEventos(null)).toEqual([]);
         expect(extrairEventos({ object: "whatsapp_business_account" })).toEqual([]);
+    });
+});
+
+describe("erroTransitorio", () => {
+    const conhecido = (code: string) => new Prisma.PrismaClientKnownRequestError("x", { code, clientVersion: "x" });
+    it.each(["P1001", "P1002", "P1008", "P1017", "P2024", "P2034"])("código %s é transitório", (code) => {
+        expect(erroTransitorio(conhecido(code))).toBe(true);
+    });
+    it("falha de inicialização e pânico do motor são transitórios", () => {
+        expect(erroTransitorio(new Prisma.PrismaClientInitializationError("x", "x"))).toBe(true);
+        expect(erroTransitorio(new Prisma.PrismaClientRustPanicError("x", "x"))).toBe(true);
+    });
+    it.each(["P2000", "P2003", "P2002"])("código %s é determinístico", (code) => {
+        expect(erroTransitorio(conhecido(code))).toBe(false);
+    });
+    it("TypeError, validação e valores estranhos não são transitórios", () => {
+        expect(erroTransitorio(new TypeError("x"))).toBe(false);
+        expect(erroTransitorio(new Prisma.PrismaClientValidationError("x", { clientVersion: "x" }))).toBe(false);
+        expect(erroTransitorio(Object.assign(new Error("x"), { code: "P1001" }))).toBe(false);
+        expect(erroTransitorio("texto")).toBe(false);
     });
 });

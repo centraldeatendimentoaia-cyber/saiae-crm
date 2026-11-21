@@ -67,7 +67,7 @@ describe("POST /api/social/webhook", () => {
             object: "page",
             entry: [{ id: "PG1", messaging: [1, 2].map((n) => ({ sender: { id: "C1" }, recipient: { id: "PG1" }, timestamp: 1700000000000, message: { mid: "m" + n, text: "oi" } })) }],
         });
-        h.gravar.mockRejectedValueOnce(Object.assign(new Error("texto da mensagem do usuário"), { code: "P1001" })).mockResolvedValueOnce({ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" });
+        h.gravar.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("texto da mensagem do usuário", { code: "P1001", clientVersion: "x" })).mockResolvedValueOnce({ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" });
         const r = await post(dois, assina(dois));
         expect(r.status).toBe(500);
         expect(await r.json()).toEqual({ error: "retry" });
@@ -76,6 +76,16 @@ describe("POST /api/social/webhook", () => {
     });
     it("evento venenoso (validação do Prisma) é descartado: 200", async () => {
         h.gravar.mockRejectedValueOnce(new Prisma.PrismaClientValidationError("x", { clientVersion: "x" }));
+        expect((await post(corpo, assina(corpo))).status).toBe(200);
+    });
+    it("erro determinístico (P2000 valor longo demais) é descartado: 200, sem retry", async () => {
+        h.gravar.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("texto da mensagem do usuário", { code: "P2000", clientVersion: "x" }));
+        const r = await post(corpo, assina(corpo));
+        expect(r.status).toBe(200);
+        expect(await r.json()).toEqual({ received: true });
+    });
+    it("erro comum (TypeError) também é descartado: 200", async () => {
+        h.gravar.mockRejectedValueOnce(new TypeError("bug"));
         expect((await post(corpo, assina(corpo))).status).toBe(200);
     });
     it("segredo e token com espaços/quebra de linha nas pontas continuam valendo", async () => {

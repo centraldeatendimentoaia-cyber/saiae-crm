@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { verifyMetaSignature } from "@/lib/whatsapp-webhook";
 import type { EventoMensagem } from "./ingest";
 
@@ -39,4 +40,15 @@ export function extrairEventos(payload: unknown): EventoMensagem[] {
         }
     }
     return eventos;
+}
+
+const CODIGOS_TRANSITORIOS = new Set(["P1001", "P1002", "P1008", "P1017", "P2024", "P2034"]);
+
+/**
+ * Só falha de infraestrutura (banco fora, timeout, conexão esgotada, conflito de transação) merece reentrega da Meta.
+ * Qualquer outro erro é determinístico: reentregar daria o mesmo erro para sempre e a Meta poderia desativar a assinatura.
+ */
+export function erroTransitorio(err: unknown): boolean {
+    if (err instanceof Prisma.PrismaClientInitializationError || err instanceof Prisma.PrismaClientRustPanicError) return true;
+    return err instanceof Prisma.PrismaClientKnownRequestError && CODIGOS_TRANSITORIOS.has(err.code);
 }

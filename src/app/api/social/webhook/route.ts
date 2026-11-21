@@ -1,9 +1,8 @@
-import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/logger";
 import { safeEqual } from "@/lib/whatsapp-webhook";
 import { gravarEvento } from "@/modules/social/inbox/ingest";
-import { extrairEventos, verificarAssinatura } from "@/modules/social/inbox/webhook";
+import { erroTransitorio, extrairEventos, verificarAssinatura } from "@/modules/social/inbox/webhook";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -81,7 +80,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Processa o lote todo. Erro transitório (banco fora, timeout) vira 500 ao final para a Meta reenviar; a gravação é
-    // idempotente, então os já gravados não duplicam. Erro de validação é "venenoso" (reenviar não adianta): só loga.
+    // idempotente, então os já gravados não duplicam. Qualquer outro erro é determinístico (reenviar não adianta): só loga e descarta.
     // Nunca loga err.message: pode conter o texto da mensagem do usuário.
     let transitorio = false;
     for (const evento of eventos) {
@@ -89,9 +88,9 @@ export async function POST(request: NextRequest) {
             const r = await gravarEvento(evento);
             if (r?.nova) global.io?.to(`social:${r.userId}`).emit("social.message", { conversaId: r.conversaId, mensagemId: r.mensagemId });
         } catch (err) {
-            const venenoso = err instanceof Prisma.PrismaClientValidationError;
-            if (!venenoso) transitorio = true;
-            logger.error(TAG, `falha ao gravar evento (${venenoso ? "descartado" : "nova tentativa"}): ${err instanceof Error ? err.name : "erro"} ${(err as { code?: string })?.code ?? ""}`.trim());
+            const retry = erroTransitorio(err);
+            if (retry) transitorio = true;
+            logger.error(TAG, `falha ao gravar evento (${retry ? "nova tentativa" : "descartado"}): ${err instanceof Error ? err.name : "erro"} ${(err as { code?: string })?.code ?? ""}`.trim());
         }
     }
     if (transitorio) return NextResponse.json({ error: "retry" }, { status: 500 });
