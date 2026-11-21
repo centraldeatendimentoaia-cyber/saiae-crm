@@ -88,7 +88,7 @@ describe("enviarMensagemSocial", () => {
         expect(r.mensagem).toMatchObject({ status: "enviada", deMim: true, idExterno: "mid.1", conteudo: "oi" });
         expect(h.enviarTexto).toHaveBeenCalledWith({ pageId: "p1", pageToken: "claro:cifrado", contatoId: "igsid1", texto: "oi" });
         expect(h.updates[0].data.ultimaPrevia).toBe("oi");
-        expect(h.emit).toHaveBeenCalledWith("social.message", { conversaId: "c1", mensagemId: r.mensagem.id });
+        expect(h.emit).toHaveBeenCalledWith("social.message", { conversaId: "c1", mensagemId: r.mensagem!.id });
     });
 
     it("o eco do webhook com o mesmo id externo colide no unique e não duplica", async () => {
@@ -104,7 +104,7 @@ describe("enviarMensagemSocial", () => {
         h.enviarTexto.mockResolvedValue({ idExterno: "mid.3" });
         h.mensagens.push({ id: "eco", conversaId: "c1", idExterno: "mid.3", status: "enviada" });
         const r = await enviarMensagemSocial({ conversaId: "c1", userId: "u1", texto: "oi" });
-        expect(r.mensagem.id).toBe("eco");
+        expect(r.mensagem!.id).toBe("eco");
         expect(h.mensagens).toHaveLength(1);
     });
 
@@ -130,7 +130,7 @@ describe("enviarMensagemSocial", () => {
     it("GraphError de token vira falhou com pedido de reconexão, sem lançar", async () => {
         h.enviarTexto.mockRejectedValue(new GraphError("token", 190));
         const r = await enviarMensagemSocial({ conversaId: "c1", userId: "u1", texto: "oi" });
-        expect(r.mensagem.status).toBe("falhou");
+        expect(r.mensagem!.status).toBe("falhou");
         expect(r.erro).toMatch(/Reconecte/);
         expect(h.emit).toHaveBeenCalled();
     });
@@ -144,7 +144,7 @@ describe("enviarMensagemSocial", () => {
     it("administrador pode enviar em conversa alheia", async () => {
         h.enviarTexto.mockResolvedValue({ idExterno: "mid.4" });
         const r = await enviarMensagemSocial({ conversaId: "c1", userId: "admin", texto: "oi", admin: true });
-        expect(r.mensagem.status).toBe("enviada");
+        expect(r.mensagem!.status).toBe("enviada");
         expect(await buscarConversaAutorizada("c1", "admin", true)).not.toBeNull();
     });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foraDaJanela, mesclarMensagens, substituirReenvio, unirConversas, type ItemInbox, type MensagemSocial } from "./inbox-unificada";
+import { foraDaJanela, imagemSegura, margemCatchUp, proximaPaginaCatchUp, mesclarMensagens, substituirReenvio, unirConversas, type ItemInbox, type MensagemSocial } from "./inbox-unificada";
 
 const item = (canal: ItemInbox["canal"], id: string, iso: string): ItemInbox => ({
     canal, id, href: `/x/${id}`, nome: id, previa: "", ultimaEm: new Date(iso), naoLidas: 0,
@@ -101,5 +101,29 @@ describe("substituirReenvio", () => {
         const r = substituirReenvio(atuais, undefined, msg("n", "2026-01-01T12:00:00Z"));
         expect(r.map(m => m.id)).toEqual(["a", "n"]);
         expect(atuais).toHaveLength(1);
+    });
+});
+
+describe("catch-up", () => {
+    it("margemCatchUp recua 10 minutos e preserva undefined", () => {
+        expect(margemCatchUp("2026-01-01T10:00:00.000Z")).toBe("2026-01-01T09:50:00.000Z");
+        expect(margemCatchUp(undefined)).toBeUndefined();
+        expect(margemCatchUp("lixo")).toBeUndefined();
+    });
+    it("proximaPaginaCatchUp só continua com página cheia e cursor que avança", () => {
+        const m = (n: number) => ({ id: "m" + n, timestamp: new Date(2026, 0, 1, 10, n).toISOString() }) as MensagemSocial;
+        const cheia = Array.from({ length: 200 }, (_, i) => m(i % 60));
+        expect(proximaPaginaCatchUp(cheia.slice(0, 199), undefined)).toBeNull();
+        expect(proximaPaginaCatchUp(cheia, undefined)).toBe(cheia[199].timestamp);
+        expect(proximaPaginaCatchUp(cheia, cheia[199].timestamp)).toBeNull(); // sem avanço: evita laço infinito
+    });
+});
+
+describe("imagemSegura", () => {
+    it("aceita só https", () => {
+        expect(imagemSegura("https://cdn.exemplo.com/a.jpg")).toBe("https://cdn.exemplo.com/a.jpg");
+        for (const u of ["http://x/a.jpg", "javascript:alert(1)", "data:image/png;base64,AA", "//x/a.jpg", "", null, undefined, "nao é url"]) {
+            expect(imagemSegura(u)).toBeNull();
+        }
     });
 });

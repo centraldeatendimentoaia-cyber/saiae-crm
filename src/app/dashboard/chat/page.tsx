@@ -3,6 +3,7 @@ import { ChatInterface } from "@/components/chat/chat-interface";
 import { ChatLayoutClient } from "@/components/chat/chat-layout-client";
 import { cookies } from "next/headers";
 import { canAccessSession } from "@/lib/api-auth";
+import { prisma } from "@/lib/prisma";
 import { SessionGuard } from "@/components/dashboard/session-guard";
 
 export default async function ChatPage() {
@@ -25,6 +26,14 @@ export default async function ChatPage() {
     }
 
     if (!validSessionId) {
+        // Sem sessão WhatsApp válida, quem tem conta Instagram/Facebook ainda usa a caixa de entrada (como na rota social).
+        if ((await prisma.socialAccount.count({ where: { userId: session.user.id } })) > 0) {
+            return (
+                <div className="h-[calc(100vh-6.5rem)] sm:h-[calc(100vh-6rem)]">
+                    <ChatLayoutClient key="sem-sessao" sessionId={null} />
+                </div>
+            );
+        }
         return (
             <SessionGuard>
                 <ChatInterface sessionId={null} />

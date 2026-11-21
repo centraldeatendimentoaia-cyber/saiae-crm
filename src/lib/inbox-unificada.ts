@@ -49,3 +49,34 @@ export function substituirReenvio(atuais: MensagemSocial[], idReenviado: string 
     if (!nova) return atuais;
     return mesclarMensagens(idReenviado ? atuais.filter(m => m.id !== idReenviado) : atuais, [nova]);
 }
+
+const MARGEM_CATCHUP_MS = 10 * 60 * 1000;
+/** Tamanho de página da API de mensagens (deve acompanhar o `take` da rota). */
+export const PAGINA_MENSAGENS = 200;
+
+/**
+ * Cursor do catch-up recuado em 10 min: a resposta do atendente grava com a hora do servidor e o eco/entrada
+ * traz a hora da Meta, então `timestamp > última local` pode perder mensagem. A mescla por id deduplica.
+ */
+export function margemCatchUp(ultimoTimestamp: string | undefined): string | undefined {
+    if (!ultimoTimestamp) return undefined;
+    const t = new Date(ultimoTimestamp).getTime();
+    return Number.isNaN(t) ? undefined : new Date(t - MARGEM_CATCHUP_MS).toISOString();
+}
+
+/** Cursor da página seguinte do catch-up (ordem asc): só existe se a página veio cheia e o cursor avançou. */
+export function proximaPaginaCatchUp(pagina: MensagemSocial[], cursorAtual: string | undefined): string | null {
+    if (pagina.length < PAGINA_MENSAGENS) return null;
+    const ultimo = pagina[pagina.length - 1].timestamp;
+    return !cursorAtual || new Date(ultimo).getTime() > new Date(cursorAtual).getTime() ? ultimo : null;
+}
+
+/** URL de imagem recebida só é exibida se for https; qualquer outro esquema vira null (a tela mostra "[Anexo]"). */
+export function imagemSegura(url: string | null | undefined): string | null {
+    if (!url) return null;
+    try {
+        return new URL(url).protocol === "https:" ? url : null;
+    } catch {
+        return null;
+    }
+}

@@ -5,8 +5,8 @@ const h = vi.hoisted(() => ({
     user: null as any,
     conversa: null as any,
     enviar: vi.fn(),
-    findMany: vi.fn(async (_a: unknown) => [] as unknown[]),
-    update: vi.fn(async (_a: unknown) => ({})),
+    findMany: vi.fn().mockResolvedValue([]),
+    update: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock("@/lib/api-auth", () => ({

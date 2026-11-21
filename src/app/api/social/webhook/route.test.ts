@@ -6,6 +6,7 @@ vi.mock("@/modules/social/inbox/ingest", () => ({ gravarEvento: h.gravar }));
 
 import { GET, POST } from "./route";
 import { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 
 const SEG = "segredo-app";
 const corpo = JSON.stringify({
@@ -56,11 +57,45 @@ describe("POST /api/social/webhook", () => {
         expect((await post(corpo, assina(corpo))).status).toBe(200);
         expect(h.emit).not.toHaveBeenCalled();
     });
-    it("sem conta correspondente ou erro ao gravar: ainda 200", async () => {
+    it("sem conta correspondente: 200", async () => {
         h.gravar.mockResolvedValueOnce(null);
         expect((await post(corpo, assina(corpo))).status).toBe(200);
-        h.gravar.mockRejectedValueOnce(new Error("db"));
-        expect((await post(corpo, assina(corpo))).status).toBe(200);
         expect(h.emit).not.toHaveBeenCalled();
+    });
+    it("erro transitório ao gravar: 500 retry, depois de processar o lote todo", async () => {
+        const dois = JSON.stringify({
+            object: "page",
+            entry: [{ id: "PG1", messaging: [1, 2].map((n) => ({ sender: { id: "C1" }, recipient: { id: "PG1" }, timestamp: 1700000000000, message: { mid: "m" + n, text: "oi" } })) }],
+        });
+        h.gravar.mockRejectedValueOnce(Object.assign(new Error("texto da mensagem do usuário"), { code: "P1001" })).mockResolvedValueOnce({ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" });
+        const r = await post(dois, assina(dois));
+        expect(r.status).toBe(500);
+        expect(await r.json()).toEqual({ error: "retry" });
+        expect(h.gravar).toHaveBeenCalledTimes(2);
+        expect(h.emit).toHaveBeenCalledTimes(1);
+    });
+    it("evento venenoso (validação do Prisma) é descartado: 200", async () => {
+        h.gravar.mockRejectedValueOnce(new Prisma.PrismaClientValidationError("x", { clientVersion: "x" }));
+        expect((await post(corpo, assina(corpo))).status).toBe(200);
+    });
+    it("segredo e token com espaços/quebra de linha nas pontas continuam valendo", async () => {
+        process.env.SOCIAL_META_APP_SECRET = SEG + "\n";
+        process.env.SOCIAL_META_WEBHOOK_VERIFY_TOKEN = " tok\n";
+        h.gravar.mockResolvedValue(null);
+        expect((await post(corpo, assina(corpo))).status).toBe(200);
+        expect((await GET(new NextRequest("http://x/api/social/webhook?hub.mode=subscribe&hub.verify_token=tok&hub.challenge=abc"))).status).toBe(200);
+    });
+    it("sem Content-Length, o corpo é cortado ao passar do limite durante a leitura", async () => {
+        let enviados = 0;
+        const stream = new ReadableStream<Uint8Array>({
+            pull(c) {
+                enviados++;
+                c.enqueue(new Uint8Array(400_000));
+                if (enviados >= 50) c.close();
+            },
+        });
+        const req = new NextRequest("http://x/api/social/webhook", { method: "POST", body: stream, duplex: "half" } as never);
+        expect((await POST(req)).status).toBe(413);
+        expect(enviados).toBeLessThan(10);
     });
 });

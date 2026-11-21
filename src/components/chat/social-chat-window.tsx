@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { AlertTriangle, ArrowLeft, RotateCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { foraDaJanela, mesclarMensagens, substituirReenvio, type ItemInbox, type MensagemSocial } from "@/lib/inbox-unificada";
+import { foraDaJanela, imagemSegura, margemCatchUp, mesclarMensagens, proximaPaginaCatchUp, substituirReenvio, type ItemInbox, type MensagemSocial } from "@/lib/inbox-unificada";
 import { useSocket } from "./socket-context";
 import { CanalIcone } from "./canal-icone";
 
@@ -37,24 +37,41 @@ export function SocialChatWindow({ conversaId, onBack }: { conversaId: string; o
     const { getSocket, reconnectCount } = useSocket();
 
     const carregarConversa = useCallback(async () => {
-        const res = await fetch("/api/social/inbox/conversas");
+        const res = await fetch(base(conversaId));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
-        setConversa((json.data as ConversaSocial[]).find(c => c.id === conversaId) ?? null);
+        setConversa(json.data as ConversaSocial);
     }, [conversaId]);
 
     const marcarLida = useCallback(() => {
         fetch(`${base(conversaId)}/lida`, { method: "POST" }).catch(() => {});
     }, [conversaId]);
 
-    /** Sem `depois`: carga completa. Com `depois`: só as mais novas, mescladas sem duplicar. */
+    /**
+     * Sem `depois`: carga completa. Com `depois`: o que veio depois dele (recuado por margem, ver margemCatchUp),
+     * mesclado sem duplicar, e segue pedindo páginas enquanto vierem cheias (mais de 200 mensagens offline).
+     */
     const carregarMensagens = useCallback(async (depois?: string) => {
-        const res = await fetch(`${base(conversaId)}/mensagens${depois ? `?depois=${encodeURIComponent(depois)}` : ""}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        const recebidas = json.data as MensagemSocial[];
-        setMensagens(prev => mesclarMensagens(depois ? prev : [], recebidas));
-        return recebidas;
+        const buscar = async (cursor?: string) => {
+            const res = await fetch(`${base(conversaId)}/mensagens${cursor ? `?depois=${encodeURIComponent(cursor)}` : ""}`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return ((await res.json()).data as MensagemSocial[]);
+        };
+        if (!depois) {
+            const todas = await buscar();
+            setMensagens(mesclarMensagens([], todas));
+            return todas;
+        }
+        const todas: MensagemSocial[] = [];
+        let cursor: string | null | undefined = margemCatchUp(depois) ?? depois;
+        // Teto de 20 páginas (4000 mensagens) contra laço em caso de resposta inesperada.
+        for (let i = 0; cursor && i < 20; i++) {
+            const pagina = await buscar(cursor);
+            todas.push(...pagina);
+            setMensagens(prev => mesclarMensagens(prev, pagina));
+            cursor = proximaPaginaCatchUp(pagina, cursor);
+        }
+        return todas;
     }, [conversaId]);
 
     const carregarTudo = useCallback(() => {
@@ -168,7 +185,12 @@ export function SocialChatWindow({ conversaId, onBack }: { conversaId: string; o
                     <div key={m.id} className={cn("flex", m.deMim ? "justify-end" : "justify-start")}>
                         <div className={cn("max-w-[80%] rounded-2xl px-3 py-1.5 text-sm break-words whitespace-pre-wrap",
                             m.deMim ? "bg-brand text-brand-foreground" : "bg-muted text-foreground", m.status === "falhou" && "opacity-80 ring-1 ring-destructive")}>
-                            {m.conteudo || (m.mediaUrl ? "[Anexo]" : `[${m.tipo}]`)}
+                            {m.mediaUrl && imagemSegura(m.mediaUrl) ? (
+                                // eslint-disable-next-line @next/next/no-img-element -- URL externa da Meta, sem domínio fixo para o next/image
+                                <img src={imagemSegura(m.mediaUrl)!} alt={`Imagem enviada por ${m.deMim ? "você" : nome}`} loading="lazy" referrerPolicy="no-referrer"
+                                    className="rounded-lg max-h-64 max-w-full mb-1" />
+                            ) : null}
+                            {m.conteudo || (m.mediaUrl && !imagemSegura(m.mediaUrl) ? "[Anexo]" : m.mediaUrl ? "" : `[${m.tipo}]`)}
                             <div className="text-[10px] opacity-80 mt-0.5 flex items-center gap-1.5 justify-end">
                                 {new Date(m.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                                 {m.status === "falhou" && (
