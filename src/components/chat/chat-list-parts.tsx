@@ -37,6 +37,9 @@ export interface ChatListProps {
     sessionId: string;
     onSelectChat: (jid: string, name?: string) => void;
     selectedJid?: string;
+    /** Abre uma conversa de Instagram/Facebook (inbox unificada). */
+    onSelectSocial?: (id: string) => void;
+    selectedSocialId?: string;
 }
 
 export const PAGE_SIZE = parseInt(process.env.NEXT_PUBLIC_CHAT_PAGE_SIZE || "50", 10);
@@ -54,7 +57,7 @@ function getMessagePreview(chat: ChatContact): string {
     return content.length > 40 ? content.slice(0, 40) + "…" : content;
 }
 
-function getTimeLabel(timestamp: string): string {
+export function getTimeLabel(timestamp: string): string {
     const date = new Date(timestamp);
     const now = new Date();
     const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));

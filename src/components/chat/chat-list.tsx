@@ -1,17 +1,31 @@
 "use client";
 
 import { logger } from "@/lib/logger";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MessageSquarePlus, Search, MessageCircle, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { unirConversas, type ItemInbox } from "@/lib/inbox-unificada";
+import { CanalIcone } from "./canal-icone";
 import { getChatsStatus, markChatRead } from "@/app/dashboard/chat/actions";
 import { useSocket } from "./socket-context";
 import { jidDoTelefone } from "@/lib/telefone-br";
-import { ChatContact, ChatListProps, PAGE_SIZE, ChatRow, SkeletonRow } from "./chat-list-parts";
+import { ChatContact, ChatListProps, PAGE_SIZE, ChatRow, SkeletonRow, getTimeLabel } from "./chat-list-parts";
+
+/** Conversa de Instagram/Facebook como vem de /api/social/inbox/conversas. */
+interface ConversaSocialApi {
+    id: string;
+    canal: "instagram" | "facebook";
+    contatoNome: string | null;
+    contatoId: string;
+    ultimaMensagemEm: string;
+    ultimaPrevia: string | null;
+    naoLidas: number;
+}
 
 /** Mensagem recebida pelo socket (evento de novas mensagens). */
 interface IncomingMessage {
@@ -22,7 +36,37 @@ interface IncomingMessage {
     type: string;
 }
 
-export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps) {
+/** Linha de uma conversa de Instagram/Facebook, no mesmo visual da linha do WhatsApp. */
+function SocialRow({ item, isSelected, onSelect }: { item: ItemInbox; isSelected: boolean; onSelect?: (id: string) => void }) {
+    const naoLida = item.naoLidas > 0;
+    return (
+        <button type="button" onClick={() => onSelect?.(item.id)} aria-current={isSelected ? "true" : undefined}
+            className={cn("relative w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 border-b border-border/10 border-l-2 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
+                isSelected ? "bg-muted border-l-brand" : "hover:bg-muted/40 border-l-transparent")}>
+            <div className="relative h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-primary/20 to-zinc-500/20 text-primary text-xs font-medium flex items-center justify-center">
+                {item.nome.slice(0, 2).toUpperCase()}
+                <span className="absolute -right-0.5 -bottom-0.5 rounded-full bg-background p-0.5"><CanalIcone canal={item.canal} className="h-3 w-3" /></span>
+            </div>
+            <div className="flex-1 min-w-0">
+                <div className="flex justify-between items-baseline gap-2">
+                    <h4 className={cn("text-sm truncate", isSelected || naoLida ? "font-bold" : "font-medium")}>{item.nome}</h4>
+                    <span className={cn("text-[11px] shrink-0", naoLida ? "font-bold text-foreground" : "text-muted-foreground")}>{getTimeLabel(item.ultimaEm.toISOString())}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-0.5">
+                    <p className={cn("text-xs truncate", naoLida ? "font-semibold text-foreground" : "text-muted-foreground")}>{item.previa}</p>
+                    {naoLida && (
+                        <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-brand text-brand-foreground text-[11px] font-bold flex items-center justify-center tabular-nums" aria-label={`${item.naoLidas} não lidas`}>
+                            {item.naoLidas > 99 ? "99+" : item.naoLidas}
+                        </span>
+                    )}
+                </div>
+            </div>
+        </button>
+    );
+}
+
+export function ChatList({ sessionId, onSelectChat, selectedJid, onSelectSocial, selectedSocialId }: ChatListProps) {
+    const [social, setSocial] = useState<ConversaSocialApi[]>([]);
     const [chats, setChats] = useState<ChatContact[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchInput, setSearchInput] = useState("");
@@ -43,6 +87,38 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
     const recarregarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const selectedJidRef = useRef<string | undefined>(selectedJid);
     selectedJidRef.current = selectedJid;
+
+    const selectedSocialIdRef = useRef<string | undefined>(selectedSocialId);
+    selectedSocialIdRef.current = selectedSocialId;
+    const socialTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    // Conversas sociais: falha aqui não derruba a lista do WhatsApp. A aberta aparece sempre como lida (a janela a marca no servidor).
+    const fetchSocial = useCallback(async () => {
+        try {
+            const res = await fetch("/api/social/inbox/conversas");
+            if (!res.ok) return;
+            const json = await res.json();
+            setSocial((json.data as ConversaSocialApi[]).map(c => (c.id === selectedSocialIdRef.current ? { ...c, naoLidas: 0 } : c)));
+        } catch (e) {
+            logger.error("ChatList", "Failed to load social conversations", e);
+        }
+    }, []);
+
+    useEffect(() => { fetchSocial(); }, [fetchSocial]);
+    useEffect(() => { if (reconnectCount > 0) fetchSocial(); }, [reconnectCount, fetchSocial]);
+    useEffect(() => { if (selectedSocialId) setSocial(prev => prev.map(c => (c.id === selectedSocialId && c.naoLidas ? { ...c, naoLidas: 0 } : c))); }, [selectedSocialId]);
+
+    // Mensagem nova de Instagram/Facebook (o servidor já põe o socket na sala do usuário): recarrega com atraso.
+    useEffect(() => {
+        const socket = getSocket();
+        if (!socket) return;
+        const aoReceber = () => {
+            if (socialTimerRef.current) clearTimeout(socialTimerRef.current);
+            socialTimerRef.current = setTimeout(fetchSocial, 400);
+        };
+        socket.on("social.message", aoReceber);
+        return () => { socket.off("social.message", aoReceber); if (socialTimerRef.current) clearTimeout(socialTimerRef.current); };
+    }, [getSocket, reconnectCount, fetchSocial]);
 
     // Abrir uma conversa a marca como lida e zera o contador
     useEffect(() => {
@@ -169,15 +245,41 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
     };
 
     // A busca roda no banco (acha conversas antigas, fora da primeira página); a lista já vem filtrada.
-    const filteredChats = chats;
+    const itens = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        const doWhatsapp: ItemInbox[] = chats.map(c => ({
+            canal: "whatsapp", id: c.jid, href: `/dashboard/chat/${c.jid.split("@")[0]}`, nome: c.name || c.notify || (c.phoneJid || c.jid).split("@")[0],
+            previa: c.lastMessage?.content ?? "", ultimaEm: new Date(c.lastMessage?.timestamp ?? 0), naoLidas: c.unread ?? 0,
+        }));
+        const doSocial: ItemInbox[] = social
+            .map(c => ({
+                canal: c.canal, id: c.id, href: `/dashboard/chat/social/${c.id}`, nome: c.contatoNome || c.contatoId,
+                previa: c.ultimaPrevia ?? "", ultimaEm: new Date(c.ultimaMensagemEm), naoLidas: c.naoLidas,
+            }) satisfies ItemInbox)
+            .filter(i => !q || i.nome.toLowerCase().includes(q));
+        return unirConversas(doWhatsapp, doSocial);
+    }, [chats, social, searchQuery]);
+    const chatPorJid = useMemo(() => new Map(chats.map(c => [c.jid, c])), [chats]);
 
     const handleEndReached = useCallback(() => {
         if (hasMore && !loading && cursorRef.current) fetchChats(cursorRef.current, true);
     }, [hasMore, loading, fetchChats]);
 
     const itemContent = useCallback(
-        (_: number, chat: ChatContact) => <ChatRow key={chat.jid} chat={chat} isSelected={selectedJid === chat.jid} onSelect={onSelectChat} sessionId={sessionId} labelDots={chatLabelMap.get(chat.jid) || []} />,
-        [selectedJid, onSelectChat, sessionId, chatLabelMap]
+        (_: number, item: ItemInbox) => {
+            if (item.canal === "whatsapp") {
+                const chat = chatPorJid.get(item.id);
+                if (!chat) return null;
+                return (
+                    <div className="relative">
+                        <ChatRow key={chat.jid} chat={chat} isSelected={selectedJid === chat.jid && !selectedSocialId} onSelect={onSelectChat} sessionId={sessionId} labelDots={chatLabelMap.get(chat.jid) || []} />
+                        <span className="absolute left-[38px] bottom-2 rounded-full bg-background p-0.5 pointer-events-none"><CanalIcone canal="whatsapp" className="h-3 w-3" /></span>
+                    </div>
+                );
+            }
+            return <SocialRow item={item} isSelected={selectedSocialId === item.id} onSelect={onSelectSocial} />;
+        },
+        [chatPorJid, selectedJid, selectedSocialId, onSelectChat, onSelectSocial, sessionId, chatLabelMap]
     );
 
     const handleStartNewChat = () => {
@@ -206,7 +308,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
                     <h3 className="font-semibold text-base text-foreground">
                         
                         Conversas
-                        {chats.length > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({chats.length})</span>}
+                        {itens.length > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({itens.length})</span>}
                     </h3>
                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg"
                         onClick={() => setIsNewChatOpen(!isNewChatOpen)}>
@@ -237,7 +339,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
 
             {/* Chat list */}
             <div className="flex-1 min-h-0">
-                {filteredChats.length === 0 ? (
+                {itens.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
                         <div className="h-12 w-12 rounded-full bg-muted/50 flex items-center justify-center mb-3">
                             <MessageCircle className="h-6 w-6 text-muted-foreground/50" />
@@ -245,8 +347,8 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
                         <p className="text-sm text-muted-foreground">{searchQuery ? "Nenhuma conversa corresponde à busca" : "Nenhuma conversa ainda"}</p>
                     </div>
                 ) : (
-                    <Virtuoso style={{ height: "100%" }} data={filteredChats}
-                        computeItemKey={(_: number, chat: ChatContact) => chat.jid} itemContent={itemContent}
+                    <Virtuoso style={{ height: "100%" }} data={itens}
+                        computeItemKey={(_: number, item: ItemInbox) => `${item.canal}:${item.id}`} itemContent={itemContent}
                         endReached={handleEndReached} increaseViewportBy={200}
                         components={{ Footer: () => hasMore && !loading ? (
                             <div className="py-4 text-center">

@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { foraDaJanela, mesclarMensagens, unirConversas, type ItemInbox, type MensagemSocial } from "./inbox-unificada";
+
+const item = (canal: ItemInbox["canal"], id: string, iso: string): ItemInbox => ({
+    canal, id, href: `/x/${id}`, nome: id, previa: "", ultimaEm: new Date(iso), naoLidas: 0,
+});
+
+describe("unirConversas", () => {
+    it("ordena por ultimaEm decrescente misturando canais", () => {
+        const r = unirConversas(
+            [item("whatsapp", "w1", "2026-01-01T10:00:00Z"), item("whatsapp", "w2", "2026-01-03T10:00:00Z")],
+            [item("instagram", "i1", "2026-01-02T10:00:00Z")],
+        );
+        expect(r.map(i => i.id)).toEqual(["w2", "i1", "w1"]);
+    });
+
+    it("empate mantém a ordem de entrada (WhatsApp antes de social)", () => {
+        const r = unirConversas(
+            [item("whatsapp", "w1", "2026-01-01T10:00:00Z"), item("whatsapp", "w2", "2026-01-01T10:00:00Z")],
+            [item("facebook", "f1", "2026-01-01T10:00:00Z")],
+        );
+        expect(r.map(i => i.id)).toEqual(["w1", "w2", "f1"]);
+    });
+
+    it("aceita listas vazias", () => {
+        expect(unirConversas([], [])).toEqual([]);
+        expect(unirConversas([], [item("instagram", "i1", "2026-01-01T10:00:00Z")]).map(i => i.id)).toEqual(["i1"]);
+    });
+
+    it("não muta as entradas", () => {
+        const w = [item("whatsapp", "w1", "2026-01-01T10:00:00Z"), item("whatsapp", "w2", "2026-01-05T10:00:00Z")];
+        const s = [item("instagram", "i1", "2026-01-03T10:00:00Z")];
+        const copiaW = [...w];
+        const r = unirConversas(w, s);
+        expect(w).toEqual(copiaW);
+        expect(s).toHaveLength(1);
+        expect(r).not.toBe(w);
+    });
+});
+
+const msg = (id: string, iso: string, extra: Partial<MensagemSocial> = {}): MensagemSocial => ({
+    id, deMim: false, tipo: "text", conteudo: id, mediaUrl: null, status: "recebida", timestamp: iso, ...extra,
+});
+
+describe("mesclarMensagens", () => {
+    it("deduplica por id e ordena cronologicamente", () => {
+        const r = mesclarMensagens(
+            [msg("a", "2026-01-01T10:00:00Z"), msg("c", "2026-01-01T12:00:00Z")],
+            [msg("b", "2026-01-01T11:00:00Z"), msg("c", "2026-01-01T12:00:00Z")],
+        );
+        expect(r.map(m => m.id)).toEqual(["a", "b", "c"]);
+    });
+
+    it("a versão nova substitui a antiga com o mesmo id (falhou -> enviada)", () => {
+        const r = mesclarMensagens([msg("a", "2026-01-01T10:00:00Z", { status: "falhou" })], [msg("a", "2026-01-01T10:00:00Z", { status: "enviada" })]);
+        expect(r).toHaveLength(1);
+        expect(r[0].status).toBe("enviada");
+    });
+
+    it("não muta as entradas", () => {
+        const atuais = [msg("b", "2026-01-01T11:00:00Z")];
+        mesclarMensagens(atuais, [msg("a", "2026-01-01T10:00:00Z")]);
+        expect(atuais.map(m => m.id)).toEqual(["b"]);
+    });
+});
+
+describe("foraDaJanela", () => {
+    const agora = new Date("2026-01-02T12:00:00Z");
+    it("sem entrada do contato está fora", () => expect(foraDaJanela(null, agora)).toBe(true));
+    it("23h59 está dentro", () => expect(foraDaJanela("2026-01-01T12:01:00Z", agora)).toBe(false));
+    it("exatamente 24h está dentro (igual ao servidor)", () => expect(foraDaJanela("2026-01-01T12:00:00Z", agora)).toBe(false));
+    it("mais de 24h está fora", () => expect(foraDaJanela("2026-01-01T11:59:59Z", agora)).toBe(true));
+});
