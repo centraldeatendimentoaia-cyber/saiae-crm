@@ -31,7 +31,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ status: true, data: depois ? rows : rows.reverse() });
 }
 
-/** POST { texto } — envia pela Meta. Falha de envio volta 200 com a mensagem "falhou" e o motivo em `message`. */
+/** POST { texto } — envia pela Meta. Falha de envio volta 200 com a mensagem "falhou" e o motivo em `message`; enviada mas não registrada volta `entregue: true`. */
 export async function POST(request: NextRequest, { params }: Ctx) {
     const user = await getAuthenticatedUser(request);
     if (!user) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
@@ -41,7 +41,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
     try {
         const { mensagem, erro } = await enviarMensagemSocial({ conversaId: id, userId: user.id, texto: lido.data.texto, admin: isAdmin(user.role) });
-        return NextResponse.json({ status: !erro, message: erro, data: mensagem });
+        // Sem mensagem com erro = a Meta entregou, mas não gravamos: `entregue` evita que a tela trate como falha e duplique no reenvio.
+        return NextResponse.json({ status: !erro, message: erro, data: mensagem, ...(!mensagem && erro ? { entregue: true } : {}) });
     } catch (e) {
         if (e instanceof ConversaNaoEncontrada) return naoEncontrada();
         throw e;

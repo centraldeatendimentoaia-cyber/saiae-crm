@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foraDaJanela, imagemSegura, margemCatchUp, proximaPaginaCatchUp, mesclarMensagens, substituirReenvio, unirConversas, type ItemInbox, type MensagemSocial } from "./inbox-unificada";
+import { classificarRespostaEnvio, removerReenviada, foraDaJanela, imagemSegura, margemCatchUp, proximaPaginaCatchUp, mesclarMensagens, substituirReenvio, unirConversas, type ItemInbox, type MensagemSocial } from "./inbox-unificada";
 
 const item = (canal: ItemInbox["canal"], id: string, iso: string): ItemInbox => ({
     canal, id, href: `/x/${id}`, nome: id, previa: "", ultimaEm: new Date(iso), naoLidas: 0,
@@ -125,5 +125,33 @@ describe("imagemSegura", () => {
         for (const u of ["http://x/a.jpg", "javascript:alert(1)", "data:image/png;base64,AA", "//x/a.jpg", "", null, undefined, "nao é url"]) {
             expect(imagemSegura(u)).toBeNull();
         }
+    });
+});
+
+describe("classificarRespostaEnvio", () => {
+    it("ok: status true", () => {
+        expect(classificarRespostaEnvio({ status: true, message: null, data: { id: "m1" } })).toBe("ok");
+    });
+    it("entregue-sem-registro: entregue true com data null", () => {
+        expect(classificarRespostaEnvio({ status: false, message: "enviada", data: null, entregue: true })).toBe("entregue-sem-registro");
+    });
+    it("falhou: status false com a mensagem falhou gravada", () => {
+        expect(classificarRespostaEnvio({ status: false, message: "24 horas", data: { id: "m2", status: "falhou" } })).toBe("falhou");
+    });
+    it("erro: sem corpo, data null sem entregue, ou corpo sem formato", () => {
+        expect(classificarRespostaEnvio(null)).toBe("erro");
+        expect(classificarRespostaEnvio({ status: false, message: "Not found" })).toBe("erro");
+        expect(classificarRespostaEnvio({ status: false, message: "x", data: null })).toBe("erro");
+        expect(classificarRespostaEnvio({ status: false, entregue: "true", data: null })).toBe("erro");
+        expect(classificarRespostaEnvio("lixo")).toBe("erro");
+    });
+});
+
+describe("removerReenviada", () => {
+    const m = (id: string) => ({ id, timestamp: "2026-01-01T10:00:00Z" }) as MensagemSocial;
+    it("remove a bolha reenviada e não altera sem id", () => {
+        const atuais = [m("a"), m("b")];
+        expect(removerReenviada(atuais, "a").map(x => x.id)).toEqual(["b"]);
+        expect(removerReenviada(atuais, undefined)).toBe(atuais);
     });
 });

@@ -73,11 +73,20 @@ describe("rotas da inbox social", () => {
         expect(h.enviar).not.toHaveBeenCalled();
     });
 
+    it("enviada mas não registrada devolve entregue: true", async () => {
+        h.enviar.mockResolvedValue({ mensagem: null, erro: "Mensagem enviada, mas ainda não registrada" });
+        const res = await enviar(req("/m", { texto: "oi" }), ctx);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ status: false, message: "Mensagem enviada, mas ainda não registrada", data: null, entregue: true });
+    });
+
     it("falha de envio devolve 200 com a mensagem falhou e o erro", async () => {
         h.enviar.mockResolvedValue({ mensagem: { id: "m1", status: "falhou" }, erro: "Passaram mais de 24 horas" });
         const res = await enviar(req("/m", { texto: "oi" }), ctx);
         expect(res.status).toBe(200);
-        expect(await res.json()).toMatchObject({ status: false, message: "Passaram mais de 24 horas", data: { status: "falhou" } });
+        const json = await res.json();
+        expect(json).toMatchObject({ status: false, message: "Passaram mais de 24 horas", data: { status: "falhou" } });
+        expect(json).not.toHaveProperty("entregue");
     });
 
     it("lista só as contas do próprio usuário, inclusive para o administrador", async () => {

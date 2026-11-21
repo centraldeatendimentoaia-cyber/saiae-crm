@@ -50,6 +50,25 @@ export function substituirReenvio(atuais: MensagemSocial[], idReenviado: string 
     return mesclarMensagens(idReenviado ? atuais.filter(m => m.id !== idReenviado) : atuais, [nova]);
 }
 
+/** Remove a bolha "falhou" que acabou de ser reenviada (o servidor entregou, mas não devolveu mensagem nova para a tela). */
+export function removerReenviada(atuais: MensagemSocial[], idReenviado: string | undefined): MensagemSocial[] {
+    return idReenviado ? atuais.filter(m => m.id !== idReenviado) : atuais;
+}
+
+export type ResultadoEnvio = "ok" | "entregue-sem-registro" | "falhou" | "erro";
+
+/**
+ * Classifica o corpo do POST de envio. "entregue-sem-registro": a Meta recebeu, mas o servidor não gravou (data null);
+ * NÃO é erro, senão o usuário reenvia e o cliente recebe duas vezes. "falhou": envio recusado, com a bolha "falhou" gravada.
+ */
+export function classificarRespostaEnvio(json: unknown): ResultadoEnvio {
+    const j = json as { status?: unknown; entregue?: unknown; data?: { id?: unknown } | null } | null;
+    if (!j || typeof j !== "object") return "erro";
+    if (j.status === true) return "ok";
+    if (j.entregue === true) return "entregue-sem-registro";
+    return j.data && typeof j.data === "object" && j.data.id ? "falhou" : "erro";
+}
+
 const MARGEM_CATCHUP_MS = 10 * 60 * 1000;
 /** Tamanho de página da API de mensagens (deve acompanhar o `take` da rota). */
 export const PAGINA_MENSAGENS = 200;

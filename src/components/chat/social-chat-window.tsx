@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { AlertTriangle, ArrowLeft, RotateCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { foraDaJanela, imagemSegura, margemCatchUp, mesclarMensagens, proximaPaginaCatchUp, substituirReenvio, type ItemInbox, type MensagemSocial } from "@/lib/inbox-unificada";
+import { classificarRespostaEnvio, removerReenviada, foraDaJanela, imagemSegura, margemCatchUp, mesclarMensagens, proximaPaginaCatchUp, substituirReenvio, type ItemInbox, type MensagemSocial } from "@/lib/inbox-unificada";
 import { useSocket } from "./socket-context";
 import { CanalIcone } from "./canal-icone";
 
@@ -133,8 +133,14 @@ export function SocialChatWindow({ conversaId, onBack }: { conversaId: string; o
             const json = await res.json().catch(() => null);
             const nova = json?.data?.id ? (json.data as MensagemSocial) : null;
             setMensagens(prev => substituirReenvio(prev, idReenviado, nova));
+            // Entregue mas não registrada: não é falha (reenviar duplicaria). Tira a bolha reenviada; o eco do webhook traz a real via socket/catch-up.
+            if (res.ok && classificarRespostaEnvio(json) === "entregue-sem-registro") {
+                setMensagens(prev => removerReenviada(prev, idReenviado));
+                toast.info(json.message || "Mensagem enviada; ela aparecerá em instantes.");
+                return true;
+            }
             // Falha de envio volta HTTP 200 com status:false: checar o corpo, não só res.ok.
-            if (!res.ok || !json?.status) { toast.error(json?.message || "Não foi possível enviar a mensagem."); return false; }
+            if (!res.ok || classificarRespostaEnvio(json) !== "ok") { toast.error(json?.message || "Não foi possível enviar a mensagem."); return false; }
             return true;
         } catch (e) {
             logger.error("SocialChatWindow", "Falha ao enviar", e);
