@@ -528,6 +528,7 @@ model SocialAccount {
   color       String?  // cor no calendário (#RRGGBB)
   postingTimes String? @db.Text // JSON string[] com horários sugeridos, ex.: ["09:00","12:00"]
   createdAt   DateTime @default(now())
+  conversas   SocialConversa[]
 
   @@unique([userId, provider, externalId])
   @@index([userId])
@@ -900,4 +901,43 @@ model AtendenteSugestao {
   criadoEm  DateTime @default(now())
 
   @@index([sessionId, status])
+}
+
+// Inbox unificada: conversa de DM do Instagram/Facebook
+model SocialConversa {
+  id                String    @id @default(cuid())
+  socialAccountId   String
+  canal             String    // instagram | facebook
+  contatoId         String    // IGSID / PSID
+  contatoNome       String?
+  contatoAvatar     String?   @db.Text
+  ultimaMensagemEm  DateTime
+  ultimaEntradaEm   DateTime? // última mensagem recebida do contato
+  ultimaPrevia      String?
+  naoLidas          Int       @default(0)
+  createdAt         DateTime  @default(now())
+
+  socialAccount SocialAccount    @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  mensagens     SocialMensagem[]
+
+  @@unique([socialAccountId, contatoId])
+  @@index([socialAccountId, ultimaMensagemEm])
+}
+
+model SocialMensagem {
+  id         String   @id @default(cuid())
+  conversaId String
+  idExterno  String
+  deMim      Boolean
+  tipo       String   // text | image | other
+  conteudo   String?  @db.Text
+  mediaUrl   String?  @db.Text
+  status     String   // recebida | enviada | falhou
+  timestamp  DateTime
+  createdAt  DateTime @default(now())
+
+  conversa SocialConversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+
+  @@unique([conversaId, idExterno])
+  @@index([conversaId, timestamp])
 }
