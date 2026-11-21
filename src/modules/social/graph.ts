@@ -48,6 +48,17 @@ async function call<T = unknown>(method: "GET" | "POST", path: string, token: st
     return json as T;
 }
 
+/** Responde uma mensagem direta (Instagram ou Messenger) dentro da janela de 24 h. Devolve o id da mensagem na Meta. */
+export async function enviarTexto(opts: { pageId: string; pageToken: string; contatoId: string; texto: string }): Promise<{ idExterno: string }> {
+    const r = await call<{ message_id?: string }>("POST", `/${opts.pageId}/messages`, opts.pageToken, {
+        recipient: JSON.stringify({ id: opts.contatoId }),
+        message: JSON.stringify({ text: opts.texto }),
+        messaging_type: "RESPONSE",
+    });
+    if (!r.message_id) throw new GraphError("A Meta não confirmou o envio da mensagem.");
+    return { idExterno: r.message_id };
+}
+
 /** Assina a Página para receber mensagens (webhook). Exige a permissão pages_manage_metadata. */
 export async function assinarPagina(pageId: string, pageToken: string): Promise<void> {
     await call("POST", `/${pageId}/subscribed_apps`, pageToken, { subscribed_fields: "messages" });
