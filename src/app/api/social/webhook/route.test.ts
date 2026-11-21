@@ -2,7 +2,7 @@ import { createHmac } from "crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ gravar: vi.fn(), emit: vi.fn() }));
-vi.mock("@/modules/social/inbox/ingest", () => ({ gravarEvento: h.gravar }));
+vi.mock("@/modules/social/inbox/ingest", () => ({ gravarEventoParaContas: h.gravar }));
 
 import { GET, POST } from "./route";
 import { NextRequest } from "next/server";
@@ -46,19 +46,32 @@ describe("POST /api/social/webhook", () => {
         expect(h.gravar).not.toHaveBeenCalled();
     });
     it("válido grava e emite social.message para a sala do usuário", async () => {
-        h.gravar.mockResolvedValue({ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" });
+        h.gravar.mockResolvedValue({ resultados: [{ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" }], erros: [] });
         expect((await post(corpo, assina(corpo))).status).toBe(200);
         expect(h.gravar).toHaveBeenCalledWith(expect.objectContaining({ pageOuIgId: "PG1", contatoId: "C1", idExterno: "m1" }));
         expect(((globalThis as unknown) as { io: { to: ReturnType<typeof vi.fn> } }).io.to).toHaveBeenCalledWith("social:u1");
         expect(h.emit).toHaveBeenCalledWith("social.message", { conversaId: "cv", mensagemId: "mg" });
     });
     it("reentrega (nova: false) não emite", async () => {
-        h.gravar.mockResolvedValue({ conversaId: "cv", mensagemId: "mg", nova: false, userId: "u1" });
+        h.gravar.mockResolvedValue({ resultados: [{ conversaId: "cv", mensagemId: "mg", nova: false, userId: "u1" }], erros: [] });
         expect((await post(corpo, assina(corpo))).status).toBe(200);
         expect(h.emit).not.toHaveBeenCalled();
     });
+    it("vários usuários na mesma conta: emite para a sala de cada um", async () => {
+        h.gravar.mockResolvedValue({ resultados: [{ conversaId: "c1", mensagemId: "m1", nova: true, userId: "u1" }, { conversaId: "c2", mensagemId: "m2", nova: true, userId: "u2" }], erros: [] });
+        expect((await post(corpo, assina(corpo))).status).toBe(200);
+        const to = (globalThis as unknown as { io: { to: ReturnType<typeof vi.fn> } }).io.to;
+        expect(to).toHaveBeenCalledWith("social:u1");
+        expect(to).toHaveBeenCalledWith("social:u2");
+        expect(h.emit).toHaveBeenCalledTimes(2);
+    });
+    it("falha transitória em uma conta: emite a que gravou e responde 500", async () => {
+        h.gravar.mockResolvedValue({ resultados: [{ conversaId: "c2", mensagemId: "m2", nova: true, userId: "u2" }], erros: [new Prisma.PrismaClientKnownRequestError("x", { code: "P1001", clientVersion: "x" })] });
+        expect((await post(corpo, assina(corpo))).status).toBe(500);
+        expect(h.emit).toHaveBeenCalledTimes(1);
+    });
     it("sem conta correspondente: 200", async () => {
-        h.gravar.mockResolvedValueOnce(null);
+        h.gravar.mockResolvedValueOnce({ resultados: [], erros: [] });
         expect((await post(corpo, assina(corpo))).status).toBe(200);
         expect(h.emit).not.toHaveBeenCalled();
     });
@@ -67,7 +80,7 @@ describe("POST /api/social/webhook", () => {
             object: "page",
             entry: [{ id: "PG1", messaging: [1, 2].map((n) => ({ sender: { id: "C1" }, recipient: { id: "PG1" }, timestamp: 1700000000000, message: { mid: "m" + n, text: "oi" } })) }],
         });
-        h.gravar.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("texto da mensagem do usuário", { code: "P1001", clientVersion: "x" })).mockResolvedValueOnce({ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" });
+        h.gravar.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("texto da mensagem do usuário", { code: "P1001", clientVersion: "x" })).mockResolvedValueOnce({ resultados: [{ conversaId: "cv", mensagemId: "mg", nova: true, userId: "u1" }], erros: [] });
         const r = await post(dois, assina(dois));
         expect(r.status).toBe(500);
         expect(await r.json()).toEqual({ error: "retry" });
@@ -91,7 +104,7 @@ describe("POST /api/social/webhook", () => {
     it("segredo e token com espaços/quebra de linha nas pontas continuam valendo", async () => {
         process.env.SOCIAL_META_APP_SECRET = SEG + "\n";
         process.env.SOCIAL_META_WEBHOOK_VERIFY_TOKEN = " tok\n";
-        h.gravar.mockResolvedValue(null);
+        h.gravar.mockResolvedValue({ resultados: [], erros: [] });
         expect((await post(corpo, assina(corpo))).status).toBe(200);
         expect((await GET(new NextRequest("http://x/api/social/webhook?hub.mode=subscribe&hub.verify_token=tok&hub.challenge=abc"))).status).toBe(200);
     });

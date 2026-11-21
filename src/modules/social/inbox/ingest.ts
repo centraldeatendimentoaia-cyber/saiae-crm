@@ -17,24 +17,34 @@ const PREVIA_MAX = 120;
 
 const ehP2002 = (err: unknown) => (err as { code?: string }).code === "P2002";
 
-/** Limite: a mesma conta conectada por 2 usuários resolve para a mais antiga. */
-async function acharConta(id: string) {
+/** Todas as contas que recebem o evento: por externalId; só sem nenhuma, por pageId (a mesma conta pode estar em vários usuários). */
+async function acharContas(id: string) {
     const select = { id: true, userId: true, provider: true };
     const orderBy = { createdAt: "asc" as const };
-    return (
-        (await prisma.socialAccount.findFirst({ where: { externalId: id }, select, orderBy })) ??
-        (await prisma.socialAccount.findFirst({ where: { pageId: id }, select, orderBy }))
-    );
+    const porExterno = await prisma.socialAccount.findMany({ where: { externalId: id }, select, orderBy });
+    return porExterno.length ? porExterno : prisma.socialAccount.findMany({ where: { pageId: id }, select, orderBy });
 }
 
-/**
- * Grava uma mensagem de IG/FB de forma idempotente (reentregas e concorrência).
- * Devolve null quando nenhuma conta conectada corresponde ao id.
- */
-export async function gravarEvento(e: EventoMensagem) {
-    const conta = await acharConta(e.pageOuIgId);
-    if (!conta) return null;
+export type ResultadoGravacao = { conversaId: string; mensagemId: string; nova: boolean; userId: string };
 
+/**
+ * Grava o evento em TODAS as contas conectadas que correspondem ao id (cada usuário com sua conversa e seu contador).
+ * Falha de uma conta não impede as outras: os erros voltam em `erros` para o chamador classificar (transitório x venenoso).
+ */
+export async function gravarEventoParaContas(e: EventoMensagem): Promise<{ resultados: ResultadoGravacao[]; erros: unknown[] }> {
+    const resultados: ResultadoGravacao[] = [];
+    const erros: unknown[] = [];
+    for (const conta of await acharContas(e.pageOuIgId)) {
+        try {
+            resultados.push(await gravarNaConta(e, conta));
+        } catch (err) {
+            erros.push(err);
+        }
+    }
+    return { resultados, erros };
+}
+
+async function gravarNaConta(e: EventoMensagem, conta: { id: string; userId: string; provider: string }): Promise<ResultadoGravacao> {
     const chave = { socialAccountId: conta.id, contatoId: e.contatoId };
     let conversa;
     try {

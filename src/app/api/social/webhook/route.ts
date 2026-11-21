@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/logger";
 import { safeEqual } from "@/lib/whatsapp-webhook";
-import { gravarEvento } from "@/modules/social/inbox/ingest";
+import { gravarEventoParaContas } from "@/modules/social/inbox/ingest";
 import { erroTransitorio, extrairEventos, verificarAssinatura } from "@/modules/social/inbox/webhook";
 
 export const runtime = "nodejs";
@@ -83,14 +83,18 @@ export async function POST(request: NextRequest) {
     // idempotente, então os já gravados não duplicam. Qualquer outro erro é determinístico (reenviar não adianta): só loga e descarta.
     // Nunca loga err.message: pode conter o texto da mensagem do usuário.
     let transitorio = false;
+    const registrarErro = (err: unknown) => {
+        const retry = erroTransitorio(err);
+        if (retry) transitorio = true;
+        logger.error(TAG, `falha ao gravar evento (${retry ? "nova tentativa" : "descartado"}): ${err instanceof Error ? err.name : "erro"} ${(err as { code?: string })?.code ?? ""}`.trim());
+    };
     for (const evento of eventos) {
         try {
-            const r = await gravarEvento(evento);
-            if (r?.nova) global.io?.to(`social:${r.userId}`).emit("social.message", { conversaId: r.conversaId, mensagemId: r.mensagemId });
+            const { resultados, erros } = await gravarEventoParaContas(evento);
+            for (const r of resultados) if (r.nova) global.io?.to(`social:${r.userId}`).emit("social.message", { conversaId: r.conversaId, mensagemId: r.mensagemId });
+            for (const err of erros) registrarErro(err);
         } catch (err) {
-            const retry = erroTransitorio(err);
-            if (retry) transitorio = true;
-            logger.error(TAG, `falha ao gravar evento (${retry ? "nova tentativa" : "descartado"}): ${err instanceof Error ? err.name : "erro"} ${(err as { code?: string })?.code ?? ""}`.trim());
+            registrarErro(err);
         }
     }
     if (transitorio) return NextResponse.json({ error: "retry" }, { status: 500 });

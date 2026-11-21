@@ -7,15 +7,16 @@ const db = vi.hoisted(() => ({
     contas: [] as any[],
     corridaNaConversa: false, // outro evento cria a conversa entre o select e o insert do upsert
     falhaUpdate: false,
+    falhaUpdateNaConta: null as string | null, // falha o update só das conversas dessa conta
 }));
 
 vi.mock("@/lib/prisma", () => {
     const p2002 = () => Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
     const prisma: any = {
         socialAccount: {
-            findFirst: async ({ where }: any) => {
+            findMany: async ({ where }: any) => {
                 const [campo, valor] = Object.entries(where)[0] as [string, string];
-                return db.contas.filter((c) => c[campo] === valor).sort((a, b) => a.createdAt - b.createdAt)[0] ?? null;
+                return db.contas.filter((c) => c[campo] === valor).sort((a, b) => a.createdAt - b.createdAt);
             },
         },
         socialConversa: {
@@ -35,7 +36,7 @@ vi.mock("@/lib/prisma", () => {
                 return db.conversas.find((c) => c.socialAccountId === k.socialAccountId && c.contatoId === k.contatoId) ?? null;
             },
             update: async ({ where, data }: any) => {
-                if (db.falhaUpdate) throw new Error("falha no update");
+                if (db.falhaUpdate || db.conversas.find((x) => x.id === where.id)?.socialAccountId === db.falhaUpdateNaConta) throw new Error("falha no update");
                 const c = db.conversas.find((x) => x.id === where.id);
                 const { naoLidas, ...resto } = data;
                 Object.assign(c, resto);
@@ -44,7 +45,7 @@ vi.mock("@/lib/prisma", () => {
             },
             // Só os filtros usados pelo ingest: ultimaMensagemEm <= x e (ultimaEntradaEm nula ou < x).
             updateMany: async ({ where, data }: any) => {
-                if (db.falhaUpdate) throw new Error("falha no update");
+                if (db.falhaUpdate || db.conversas.find((x) => x.id === where.id)?.socialAccountId === db.falhaUpdateNaConta) throw new Error("falha no update");
                 const c = db.conversas.find((x) => x.id === where.id);
                 if (!c) return { count: 0 };
                 if (where.ultimaMensagemEm?.lte && !(c.ultimaMensagemEm <= where.ultimaMensagemEm.lte)) return { count: 0 };
@@ -79,7 +80,14 @@ vi.mock("@/lib/prisma", () => {
     return { prisma };
 });
 
-import { gravarEvento } from "./ingest";
+import { gravarEventoParaContas } from "./ingest";
+
+// Atalho para o caso de uma conta só: primeiro resultado, null sem conta, relança o primeiro erro.
+async function gravarEvento(e: Parameters<typeof gravarEventoParaContas>[0]) {
+    const { resultados, erros } = await gravarEventoParaContas(e);
+    if (erros.length) throw erros[0];
+    return resultados[0] ?? null;
+}
 
 const base = { pageOuIgId: "pagina-1", contatoId: "psid-9", idExterno: "mid.1", texto: "oi", eco: false, timestamp: new Date("2026-11-21T10:00:00Z") };
 const conta = (o: object) => ({ id: "acc1", userId: "user1", provider: "instagram", externalId: "pagina-1", pageId: "pg", createdAt: 1, ...o });
@@ -143,13 +151,47 @@ describe("gravarEvento", () => {
         const r = await gravarEvento({ ...base, pageOuIgId: "pg" });
         expect(r).toMatchObject({ nova: true, userId: "user1" });
     });
-    it("prefere externalId a pageId e, entre iguais, a conta mais antiga", async () => {
+    it("prefere externalId a pageId: só cai no pageId se nenhuma conta bater por externalId", async () => {
         db.contas.splice(0, Infinity,
             conta({ id: "fb", userId: "uFb", provider: "facebook", externalId: "pg", pageId: "pg", createdAt: 1 }),
-            conta({ id: "ig-novo", userId: "uNovo", externalId: "ig", pageId: "pg", createdAt: 3 }),
-            conta({ id: "ig-velho", userId: "uVelho", externalId: "ig", pageId: "pg", createdAt: 2 }));
-        expect(await gravarEvento({ ...base, pageOuIgId: "ig" })).toMatchObject({ userId: "uVelho" });
+            conta({ id: "ig", userId: "uIg", externalId: "ig", pageId: "pg", createdAt: 2 }));
+        expect(await gravarEvento({ ...base, pageOuIgId: "ig" })).toMatchObject({ userId: "uIg" });
         expect(await gravarEvento({ ...base, pageOuIgId: "pg", idExterno: "mid.9" })).toMatchObject({ userId: "uFb" });
+    });
+});
+
+describe("gravarEventoParaContas: mesma conta conectada por vários usuários", () => {
+    const duas = () =>
+        db.contas.splice(0, Infinity,
+            conta({ id: "a1", userId: "u1", createdAt: 1 }),
+            conta({ id: "a2", userId: "u2", createdAt: 2 }));
+
+    it("todos os usuários recebem a mensagem, cada um com conversa e contador próprios", async () => {
+        duas();
+        const { resultados, erros } = await gravarEventoParaContas(base);
+        expect(erros).toEqual([]);
+        expect(resultados.map((r) => [r.userId, r.nova])).toEqual([["u1", true], ["u2", true]]);
+        expect(db.conversas.map((c) => [c.socialAccountId, c.naoLidas])).toEqual([["a1", 1], ["a2", 1]]);
+        expect(db.mensagens).toHaveLength(2);
+    });
+    it("reentrega não duplica nem conta de novo em nenhuma conta", async () => {
+        duas();
+        await gravarEventoParaContas(base);
+        const { resultados } = await gravarEventoParaContas(base);
+        expect(resultados.every((r) => !r.nova)).toBe(true);
+        expect(db.conversas.map((c) => c.naoLidas)).toEqual([1, 1]);
+        expect(db.mensagens).toHaveLength(2);
+    });
+    it("falha transitória em uma conta não impede a outra; a reentrega completa só a que faltou", async () => {
+        duas();
+        db.falhaUpdateNaConta = "a1";
+        const r1 = await gravarEventoParaContas(base);
+        expect(r1.erros).toHaveLength(1);
+        expect(r1.resultados.map((r) => r.userId)).toEqual(["u2"]);
+        db.falhaUpdateNaConta = null;
+        const r2 = await gravarEventoParaContas(base);
+        expect(r2.resultados.map((r) => [r.userId, r.nova])).toEqual([["u1", true], ["u2", false]]);
+        expect(db.conversas.map((c) => c.naoLidas)).toEqual([1, 1]);
     });
 });
 
