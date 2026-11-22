@@ -5,7 +5,7 @@ import { parseRecipients } from "@/lib/phone";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, CalendarClock, RefreshCw } from "lucide-react";
+import { Plus, CalendarClock, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { SearchFilter } from "@/components/dashboard/search-filter";
 import { useSession } from "@/components/dashboard/session-provider";
@@ -31,6 +31,8 @@ export default function SchedulerPage() {
 
     // Delete state
     const [deleteId, setDeleteId] = useState<string | null>(null);
+
+    const [deleteAllOpen, setDeleteAllOpen] = useState(false);
 
     // Edit state
     const [isEditOpen, setIsEditOpen] = useState(false);
@@ -195,6 +197,24 @@ export default function SchedulerPage() {
         }
     };
 
+    const confirmDeleteAll = async () => {
+        if (!selectedSessionId) return;
+        try {
+            const res = await fetch(`/api/scheduler/${selectedSessionId}?tab=${activeTab}`, { method: "DELETE" });
+            if (res.ok) {
+                const data = await res.json();
+                toast.success(`${data.deleted ?? 0} agendamento(s) excluído(s)`);
+                fetchMessages(selectedSessionId, activeTab);
+            } else {
+                toast.error("Falha ao excluir os agendamentos");
+            }
+        } catch {
+            toast.error("Falha ao excluir os agendamentos");
+        } finally {
+            setDeleteAllOpen(false);
+        }
+    };
+
     const filteredMessages = messages.filter(m =>
         (m.content || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
         m.jid.includes(searchTerm)
@@ -217,6 +237,9 @@ export default function SchedulerPage() {
                         <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => selectedSessionId && fetchMessages(selectedSessionId, activeTab)} disabled={loading || !selectedSessionId}>
                             <RefreshCw className={`h-4 w-4 mr-1 sm:mr-2 ${loading ? 'animate-spin' : ''}`} />
                             Atualizar
+                        </Button>
+                        <Button variant="outline" size="sm" className="flex-1 sm:flex-none text-red-600" onClick={() => setDeleteAllOpen(true)} disabled={loading || messages.length === 0}>
+                            <Trash2 className="h-4 w-4 mr-1 sm:mr-2" />  Apagar todos
                         </Button>
                         <Button size="sm" className="flex-1 sm:flex-none" onClick={() => setShowForm(!showForm)} disabled={!selectedSessionId}>
                             <Plus className="h-4 w-4 mr-1 sm:mr-2" />  Agendar
@@ -247,6 +270,16 @@ export default function SchedulerPage() {
                 </Tabs>
 
                 <DeleteDialog open={!!deleteId} onCancel={() => setDeleteId(null)} onConfirm={confirmDelete} />
+
+                <DeleteDialog
+                    open={deleteAllOpen}
+                    onCancel={() => setDeleteAllOpen(false)}
+                    onConfirm={confirmDeleteAll}
+                    title={activeTab === "pending" ? "Apagar toda a fila pendente?" : "Apagar todo o histórico?"}
+                    description={activeTab === "pending"
+                        ? "Todas as mensagens ainda não enviadas serão excluídas e não serão disparadas. Esta ação não pode ser desfeita."
+                        : "Todos os registros de mensagens enviadas ou com falha serão excluídos. Esta ação não pode ser desfeita."}
+                />
 
                 <EditScheduleDialog
                     open={isEditOpen}

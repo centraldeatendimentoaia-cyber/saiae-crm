@@ -106,13 +106,13 @@ export function HistoryList({ messages, loading, timezone, onDelete }: {
     );
 }
 
-export function DeleteDialog({ open, onCancel, onConfirm }: { open: boolean; onCancel: () => void; onConfirm: () => void }) {
+export function DeleteDialog({ open, onCancel, onConfirm, title = "Excluir registro?", description = "Tem certeza de que deseja excluir este registro de agendamento?" }: { open: boolean; onCancel: () => void; onConfirm: () => void; title?: string; description?: string }) {
     return (
         <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
             <AlertDialogContent>
                 <AlertDialogHeader>
-                    <AlertDialogTitle>Excluir registro?</AlertDialogTitle>
-                    <AlertDialogDescription>Tem certeza de que deseja excluir este registro de agendamento?</AlertDialogDescription>
+                    <AlertDialogTitle>{title}</AlertDialogTitle>
+                    <AlertDialogDescription>{description}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancelar</AlertDialogCancel>
