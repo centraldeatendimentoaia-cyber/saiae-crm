@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardFooter, CardDescription } from "@/components/ui/card";
 import { useRouter } from 'next/navigation';
+import { useSession as useActiveSession } from "@/components/dashboard/session-provider";
 import { toast } from "sonner";
 import { Label } from '@/components/ui/label';
 import { Smartphone, Plus, Trash2, Settings, RefreshCw, Power, UserPlus } from 'lucide-react';
@@ -42,6 +43,7 @@ export function SessionManager({ user }: { user?: { id: string } }) {
     const [loading, setLoading] = useState(false);
     const [socket, setSocket] = useState<Socket | null>(null);
     const router = useRouter();
+    const { setSessionId: setActiveSession, refreshSessions } = useActiveSession();
 
     useEffect(() => {
         fetchSessions();
@@ -113,6 +115,7 @@ export function SessionManager({ user }: { user?: { id: string } }) {
             if (!res.ok || !session) throw new Error(responseData.error || responseData.message || "Falha ao criar");
 
             setSessions([...sessions, session]);
+            void refreshSessions();
             setNewSessionName("");
             setNewSessionId("");
             toast.success("Sessão criada com sucesso");
@@ -128,6 +131,8 @@ export function SessionManager({ user }: { user?: { id: string } }) {
     };
 
     const handleManageSession = (sessionId: string) => {
+        // a sessão que o usuário está gerenciando vira a ativa (disparo, chat etc. usam a sessão ativa)
+        setActiveSession(sessionId);
         router.push(`/dashboard/sessions/${sessionId}`);
     }
 
