@@ -24,6 +24,23 @@ export class WhatsAppManager {
         this.io = io;
     }
 
+    /** Sessões que pararam sozinhas por queda (não por clique do usuário): candidatas a religar. */
+    private autoStopped = new Set<string>();
+    private reviveTimer: NodeJS.Timeout | null = null;
+
+    /** A cada 5 min religa as sessões que pararam por queda. Parada manual não entra aqui. */
+    startReviver() {
+        if (this.reviveTimer) return;
+        this.reviveTimer = setInterval(async () => {
+            for (const sessionId of [...this.autoStopped]) {
+                this.autoStopped.delete(sessionId);
+                logger.info("Manager", `Religando sessão ${sessionId} parada por queda.`);
+                await this.startSession(sessionId).catch((e: unknown) => logger.error("Manager", `Falha ao religar ${sessionId}:`, e));
+            }
+        }, 5 * 60_000);
+        this.reviveTimer.unref();
+    }
+
     async loadSessions() {
         if (!this.io) throw new Error("Socket.IO not initialized in WhatsAppManager");
         const sessions = await prisma.session.findMany({
@@ -51,6 +68,7 @@ export class WhatsAppManager {
 
             const instance = new WhatsAppInstance(session.sessionId, session.userId, this.io);
             instance.onRemovedFromManager = () => this.removeInstance(session.sessionId);
+            instance.onAutoStopped = () => this.autoStopped.add(session.sessionId);
             this.sessions.set(session.sessionId, instance);
             await instance.init();
             started++;
@@ -114,6 +132,7 @@ export class WhatsAppManager {
     }
 
     async stopSession(sessionId: string) {
+        this.autoStopped.delete(sessionId);
         const instance = this.sessions.get(sessionId);
         if (instance) {
             await instance.shutdown();
@@ -143,6 +162,7 @@ export class WhatsAppManager {
         if (!instance) {
             instance = new WhatsAppInstance(sessionId, session.userId, this.io!);
             instance.onRemovedFromManager = () => this.removeInstance(sessionId);
+            instance.onAutoStopped = () => this.autoStopped.add(sessionId);
             this.sessions.set(sessionId, instance);
         } else {
             // Reset stopped flag for retry

@@ -26,7 +26,10 @@ import { bindPpGuard } from "./store/ppguard";
 import { antispam } from "./antispam";
 import { logger } from "@/lib/logger";
 
-const MAX_RECONNECT_ATTEMPTS = 3;
+const MAX_RECONNECT_ATTEMPTS = 8;
+
+// Espera antes de reconectar: 3s, 6s, 12s... até 60s. Quedas curtas da rede não derrubam a sessão.
+const backoffMs = (tentativa: number) => Math.min(3000 * 2 ** (tentativa - 1), 60_000);
 
 export class WhatsAppInstance {
     socket: WASocket | null = null;
@@ -44,6 +47,8 @@ export class WhatsAppInstance {
     private reconnectCount: number = 0;
     /** Called when instance auto-stops or logs out — lets manager remove it from Map */
     onRemovedFromManager: (() => void) | null = null;
+    /** Chamado quando as tentativas de reconexão acabam por queda de rede (não por parada manual). */
+    onAutoStopped: (() => void) | null = null;
 
     constructor(sessionId: string, userId: string, io: Server) {
         this.sessionId = sessionId;
@@ -169,6 +174,8 @@ export class WhatsAppInstance {
             if (connection === "close") {
                 const code = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
                 const isLoggedOut = code === DisconnectReason.loggedOut;
+                const motivo = (lastDisconnect?.error as Error | undefined)?.message;
+                logger.warn("Instance", `Session ${this.sessionId} close: code=${code ?? "?"} reason=${motivo ?? "?"}`);
 
                 if (isLoggedOut) {
                     // Logged out: stop permanently, remove from memory
@@ -215,9 +222,12 @@ export class WhatsAppInstance {
                     return;
                 }
 
+                // Outro aparelho abriu a mesma sessão: reconectar só gera briga entre os dois
+                const conflito = code === DisconnectReason.connectionReplaced;
+
                 // Unexpected disconnect: retry with limit
                 this.reconnectCount++;
-                const remaining = MAX_RECONNECT_ATTEMPTS - this.reconnectCount + 1;
+                const remaining = conflito ? 0 : MAX_RECONNECT_ATTEMPTS - this.reconnectCount + 1;
 
                 if (remaining > 0) {
                     this.status = "DISCONNECTED";
@@ -232,7 +242,7 @@ export class WhatsAppInstance {
                     );
                     setTimeout(() => {
                         if (!this.isStopped) this.init();
-                    }, 3000);
+                    }, backoffMs(this.reconnectCount));
                 } else {
                     // Max retries exceeded — auto-stop
                     this.status = "STOPPED";
@@ -248,6 +258,9 @@ export class WhatsAppInstance {
                     logger.error("Instance",
                         `Session ${this.sessionId} max reconnects (${MAX_RECONNECT_ATTEMPTS}) reached. Auto-stopped.`
                     );
+
+                    // Queda por rede/WhatsApp: o manager tenta religar sozinho. Conflito (440) fica parado.
+                    if (!conflito) this.onAutoStopped?.();
 
                     // Remove from memory manager
                     this.onRemovedFromManager?.();

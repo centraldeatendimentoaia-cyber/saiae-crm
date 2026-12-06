@@ -53,11 +53,12 @@ export function initScheduler() {
             logger.info("Cron", `Found ${pendingMessages.length} messages to send`);
 
             let batchCount = 0;
+            const sessoesOffline = new Set<string>();
             for (const msg of pendingMessages) {
                 const provider = getProvider(msg.session.sessionId);
 
                 if (!provider || !provider.isConnected()) {
-                    logger.warn("Cron", `Session ${msg.session.sessionId} not connected. Skipping.`);
+                    sessoesOffline.add(msg.session.sessionId);
                     // Optionally mark as FAILED or retry later
                     // keeping PENDING will define behavior (retry next minute)
                     // But if session is dead for long time, it piles up.
@@ -154,6 +155,11 @@ export function initScheduler() {
                         });
                     }
                 }
+            }
+
+            // Um aviso por sessão e por rodada, em vez de um por mensagem pendente
+            for (const id of sessoesOffline) {
+                logger.warn("Cron", `Session ${id} not connected. Skipping its pending messages.`);
             }
 
         } catch (error) {
