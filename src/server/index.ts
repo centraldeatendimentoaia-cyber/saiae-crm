@@ -57,6 +57,7 @@ app.prepare().then(() => {
   // Initialize WhatsApp Manager
   waManager.setup(io);
   waManager.loadSessions();
+  waManager.startReviver();
   // Envia os avisos de pedido que ficaram pendentes (inclusive de antes de um reinício)
   iniciarWorkerAvisos();
   // Envia as campanhas de disparo que ficaram na fila (inclusive de antes de um reinício)

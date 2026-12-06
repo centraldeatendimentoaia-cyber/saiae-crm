@@ -240,13 +240,14 @@ export function initScheduler() {
             logger.info("Cron", `Found ${pendingMessages.length} messages to send`);
 
             let batchCount = 0;
+            const sessoesOffline = new Set<string>();
             for (const msg of pendingMessages) {
                 if (posse && !posse.ativa()) { logger.error("Cron", "Trava do agendador perdida: rodada interrompida."); break; }
                 const provider = getProvider(msg.session.sessionId);
 
                 if (!provider || !provider.isConnected()) {
+                    sessoesOffline.add(msg.session.sessionId);
                     // continua PENDING: ao reconectar, ocorrências atrasadas além de MAX_ATRASO_MS ficam registradas como "missed"
-                    logger.warn("Cron", `Session ${msg.session.sessionId} not connected. Skipping.`);
                     continue;
                 }
 
@@ -270,6 +271,11 @@ export function initScheduler() {
                     // Erro de banco no meio: a reserva "claimed" vence e o ciclo seguinte a reconcilia (nunca reenvia às cegas).
                     logger.error("Cron", `Falha ao processar ${msg.id}`, error);
                 }
+            }
+
+            // Um aviso por sessão e por rodada, em vez de um por mensagem pendente
+            for (const id of sessoesOffline) {
+                logger.warn("Cron", `Session ${id} not connected. Skipping its pending messages.`);
             }
 
         } catch (error) {
