@@ -64,6 +64,14 @@ export class WhatsAppInstance {
     }
 
     async init() {
+        // Reconexão: solta o socket anterior (conexão e ouvintes) para o GC liberar o cache de chaves e os handlers dele
+        if (this.socket) {
+            const antigo = this.socket;
+            this.socket = null;
+            // ouvintes primeiro: end() emite "close", e o handler de reconexão agendaria outro init()
+            (antigo.ev as unknown as { removeAllListeners: () => void }).removeAllListeners();
+            try { antigo.end(undefined); } catch { /* já estava fechado */ }
+        }
         const sessionData = await prisma.session.findUnique({
             where: { sessionId: this.sessionId },
             include: { botConfig: true }
