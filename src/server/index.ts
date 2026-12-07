@@ -13,6 +13,9 @@ import { iniciarWorkerAvisos } from "../modules/integracao/comanda/aviso-worker"
 import { iniciarWorkerCampanhas } from "../modules/disparos/worker";
 import { iniciarWorkerAvaliacoes } from "../modules/disparos/avaliacao";
 import pkg from "../../package.json";
+import { ocultarChavesNoConsole } from "../lib/ocultar-chaves";
+
+ocultarChavesNoConsole();
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "localhost";
