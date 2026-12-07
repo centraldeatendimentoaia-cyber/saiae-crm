@@ -31,6 +31,10 @@ describe("BaileysProvider", () => {
             expect(provider.isConnected()).toBe(true);
             expect(new BaileysProvider({ sessionId: "s", socket: null }).isConnected()).toBe(false);
         });
+        it("false enquanto reconecta, mesmo com o socket antigo presente", () => {
+            expect(new BaileysProvider({ sessionId: "s", socket: {}, status: "DISCONNECTED" }).isConnected()).toBe(false);
+            expect(new BaileysProvider({ sessionId: "s", socket: {}, status: "CONNECTED" }).isConnected()).toBe(true);
+        });
         it("enviar sem socket falha com erro claro, nunca em silêncio", async () => {
             const off = new BaileysProvider({ sessionId: "s", socket: null });
             await expect(off.sendText("5561999531848@s.whatsapp.net", "oi")).rejects.toThrow(/não está conectada/);

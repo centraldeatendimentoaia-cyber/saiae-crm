@@ -6,6 +6,8 @@ export interface BaileysInstanceLike {
     sessionId: string;
     // Parcial: os testes passam sockets de mentira com só o que usam
     socket: Partial<BaileysSocketLike> | null;
+    /** Estado da conexão; a instância real sempre informa. */
+    status?: string;
 }
 
 /** O que o provedor usa do socket do Baileys. */
@@ -46,7 +48,8 @@ export class BaileysProvider implements WhatsAppProvider {
     }
 
     isConnected(): boolean {
-        return !!this.instance.socket;
+        // Na espera da reconexão o socket antigo ainda existe: só o estado diz se dá para enviar
+        return !!this.instance.socket && (this.instance.status ?? "CONNECTED") === "CONNECTED";
     }
 
     private get socket() {

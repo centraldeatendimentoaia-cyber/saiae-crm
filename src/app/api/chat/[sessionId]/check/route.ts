@@ -6,6 +6,8 @@ import { z } from "zod";
 
 const schema = z.object({ numbers: z.array(z.string().min(1)).min(1, "informe ao menos um número").max(50, "verifique no máximo 50 números por vez") });
 
+class SessaoCaiu extends Error {}
+
 // POST: Check if number is on WhatsApp
 export async function POST(
     request: NextRequest,
@@ -29,7 +31,8 @@ export async function POST(
         }
 
         const instance = waManager.getInstance(sessionId);
-        if (!instance?.socket) {
+        // Reconectando também conta como indisponível: senão a consulta falha e responderia "número sem WhatsApp"
+        if (!instance?.socket || instance.status !== "CONNECTED") {
             return NextResponse.json({ status: false, message: "Session not ready", error: "Session not ready" }, { status: 503 });
         }
 
@@ -46,6 +49,7 @@ export async function POST(
                         jid: result?.jid || null
                     };
                 } catch (error) {
+                    if (instance.status !== "CONNECTED") throw new SessaoCaiu();
                     return {
                         number,
                         exists: false,
@@ -59,6 +63,9 @@ export async function POST(
         return NextResponse.json({ status: true, message: "Operation successful", data: { results } });
 
     } catch (error) {
+        if (error instanceof SessaoCaiu) {
+            return NextResponse.json({ status: false, message: "Session not ready", error: "Session not ready" }, { status: 503 });
+        }
         console.error("Check WhatsApp error:", error);
         return NextResponse.json({ status: false, message: "Failed to check numbers", error: "Failed to check numbers" }, { status: 500 });
     }
