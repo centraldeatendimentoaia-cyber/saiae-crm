@@ -7,6 +7,8 @@ import { CONHECIMENTO_LAVINIA_PADRAO } from "@/modules/agente-salao/conhecimento
 import { limparCacheConfigAgente } from "@/modules/agente-salao/agente";
 import { ETIQUETAS_INTERESSE_PADRAO } from "@/modules/agente-salao/motor";
 import { MSG_SESSAO_DE_BARRACA, limparCacheBarraca } from "@/modules/agente-salao/barraca";
+import { carregarPublicado } from "@/modules/atendente/armazenamento";
+import { sessaoUsaMotorLegado } from "@/modules/atendente/integracao";
 
 // Só SUPERADMIN, igual à página /dashboard/agente-ia.
 async function guard(request: NextRequest, sessionId: string) {
@@ -116,7 +118,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         const grupo = dados.grupoRecepcaoJid !== undefined ? dados.grupoRecepcaoJid : atual?.grupoRecepcaoJid;
         const email = dados.emailAviso !== undefined ? dados.emailAviso : atual?.emailAviso;
         const link = dados.linkAgendamento !== undefined ? dados.linkAgendamento : atual?.linkAgendamento;
-        if ((!grupo && !email) || !link) return NextResponse.json({ status: false, message: "Para ligar, informe o grupo da recepção ou um e-mail de aviso, e o link (de agendamento ou de cadastro)." }, { status: 400 });
+        if (sessaoUsaMotorLegado(sessionId)) {
+            if ((!grupo && !email) || !link) return NextResponse.json({ status: false, message: "Para ligar, informe o grupo da recepção ou um e-mail de aviso, e o link (de agendamento ou de cadastro)." }, { status: 400 });
+        } else {
+            // O desfecho (link ou pessoa) e o link dele vêm do treino publicado; AgenteConfig.linkAgendamento é só do motor legado.
+            if (!grupo && !email) return NextResponse.json({ status: false, message: "Para ligar, informe o grupo da recepção ou um e-mail de aviso." }, { status: 400 });
+            if (!(await carregarPublicado(sessionId).catch(() => null))) return NextResponse.json({ status: false, message: "Para ligar, publique antes o treino desta sessão." }, { status: 400 });
+        }
     }
     await prisma.agenteConfig.upsert({ where: { sessionId }, create: { sessionId, ...dados }, update: dados });
     limparCacheConfigAgente(sessionId);

@@ -160,11 +160,11 @@ describe("armazenamento", () => {
         await salvarRascunho("s1", base());
         await expect(reverter("s1", 7)).rejects.toThrow(/versão 7/);
     });
-    it("carregarPublicado: null sem publicação; null e log se o JSON gravado for inválido", async () => {
+    it("carregarPublicado: null sem publicação; lança e registra se o JSON gravado for inválido", async () => {
         expect(await carregarPublicado("s9")).toBeNull();
         est.treinos.set("s2", { sessionId: "s2", rascunho: {}, publicadoVersao: 1 });
         est.versoes.push({ sessionId: "s2", versao: 1, conteudo: { lixo: true } });
-        expect(await carregarPublicado("s2")).toBeNull();
+        await expect(carregarPublicado("s2")).rejects.toThrow();
         expect(logWarn).toHaveBeenCalled();
     });
     it("publicar tenta de novo uma vez se a versão colidir (P2002)", async () => {

@@ -7,7 +7,7 @@ import { isOptedOut } from "@/lib/optout";
 import { waManager } from "@/modules/whatsapp/manager";
 import { aplicarEtiquetaNaSessao, carregarConfigAgente } from "./agente";
 import { devidoFollowUp, FOLLOWUP_MAX_HORAS, primeiroNome, salaoAberto, textoFollowUp } from "./estado";
-import { usarAtendenteNovo } from "@/modules/atendente/integracao";
+import { sessaoUsaMotorLegado, usarAtendenteNovo } from "@/modules/atendente/integracao";
 import { intervaloEfetivo, proximoFollowUp } from "@/modules/atendente/followup";
 import type { Treino } from "@/modules/atendente/treino";
 
@@ -42,7 +42,7 @@ export async function rodarFollowUps(agora: Date = new Date(), posse?: PosseTrav
             let restante = Math.min(MAX_POR_RODADA, MAX_POR_DIA - feitosHoje);
             if (restante <= 0) continue;
 
-            // Sessão com treino publicado segue o follow-up configurado pelo dono; sem treino (ou erro), o caminho abaixo, igual a antes.
+            // Sessão com treino publicado segue o follow-up do dono; sem treino (ou erro), só sessão legada usa o caminho abaixo.
             const treino = await usarAtendenteNovo(sessionId).catch(() => null);
             if (treino) {
                 try {
@@ -52,6 +52,7 @@ export async function rodarFollowUps(agora: Date = new Date(), posse?: PosseTrav
                 }
                 continue;
             }
+            if (!sessaoUsaMotorLegado(sessionId)) continue; // o texto padrão abaixo é do salão
 
             const candidatas = await prisma.agenteConversa.findMany({
                 where: { sessionId, followUpEm: null, ultimaIaPerguntou: true, ultimaIaAt: { gte: desde, lte: new Date(agora.getTime() - cfg.followUpHoras * 3_600_000) } },

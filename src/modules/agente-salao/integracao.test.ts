@@ -82,6 +82,7 @@ beforeEach(() => {
     db.estado.historico = [];
     db.estado.config = { ativo: true, nome: "Lavínia", conhecimento: null, promocoes: null, linkAgendamento: "https://agendamento.avec.beauty/?slug=lavi-concept", grupoRecepcaoJid: GRUPO, numerosIgnorados: ["5561988887777"], followUpHoras: 12, pausaHoras: 12, diasAbertos: "2,3,4,5,6", horaAbre: 9, horaFecha: 18 };
     process.env.AGENTE_SALAO = "";
+    process.env.AGENTE_SESSOES_LEGADO = SESSAO; // este arquivo cobre o motor legado
 });
 afterEach(() => vi.useRealTimers());
 

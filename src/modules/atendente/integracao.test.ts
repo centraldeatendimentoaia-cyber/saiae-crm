@@ -129,6 +129,7 @@ beforeEach(() => {
     db.estado.historico = [];
     db.estado.config = { ativo: true, nome: "Lavínia", conhecimento: null, promocoes: null, linkAgendamento: "https://agendamento.avec.beauty/?slug=lavi-concept", grupoRecepcaoJid: GRUPO, etiquetaAguardando: "Aguardando resposta", numerosIgnorados: [], followUpHoras: 12, pausaHoras: 12, diasAbertos: "2,3,4,5,6", horaAbre: 9, horaFecha: 18 };
     process.env.AGENTE_SALAO = "";
+    process.env.AGENTE_SESSOES_LEGADO = SESSAO;
     for (const f of [motores.salao, motores.atendente, db.prisma.atendenteTreino.findUnique, db.prisma.vendaIA.create]) f.mockClear();
 });
 afterEach(() => vi.useRealTimers());
@@ -197,6 +198,60 @@ describe("usarAtendenteNovo", () => {
         db.estado.treino = TREINO;
         expect(await usarAtendenteNovo(SESSAO)).toEqual(TREINO);
         expect(db.prisma.atendenteTreino.findUnique).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("sessão comercial (fora de AGENTE_SESSOES_LEGADO)", () => {
+    beforeEach(() => {
+        process.env.AGENTE_SESSOES_LEGADO = "outra-sessao";
+    });
+
+    const esperaSemIa = (t: ReturnType<typeof montar>) => {
+        expect(motores.salao).not.toHaveBeenCalled();
+        expect(motores.atendente).not.toHaveBeenCalled();
+        expect(t.llm.responder).not.toHaveBeenCalled();
+        expect(t.enviados.filter((e) => e.jid === CLIENTE)).toEqual([]);
+        expect(t.enviados.filter((e) => e.jid === GRUPO)).toHaveLength(1);
+        expect(t.enviados[0].texto).toContain("sem treino publicado");
+        expect(conversa()).toMatchObject({ estado: "humano" });
+        expect(t.sock.addChatLabel).toHaveBeenCalledWith(CLIENTE, "L-Aguardando resposta");
+    };
+
+    it("sem treino publicado: a IA não responde e a equipe é avisada", async () => {
+        const erro = vi.spyOn(logger, "error");
+        const t = montar();
+        await t.emitir(t.msg("quanto custa?"));
+        await esperar(8000);
+        esperaSemIa(t);
+        expect(erro.mock.calls.some((c) => String(c[1]).includes(SESSAO))).toBe(true);
+    });
+
+    it("falha de carga na primeira mensagem: mesma saída segura", async () => {
+        db.estado.treino = TREINO;
+        db.estado.erroTreino = true;
+        const t = montar();
+        await t.emitir(t.msg("quanto custa?"));
+        await esperar(8000);
+        esperaSemIa(t);
+    });
+
+    it("aviso à equipe falhou: não pausa, etiqueta Aguardando e não responde o cliente", async () => {
+        db.estado.config!.grupoRecepcaoJid = null;
+        const t = montar();
+        await t.emitir(t.msg("quanto custa?"));
+        await esperar(8000);
+        expect(t.enviados).toEqual([]);
+        expect(conversa().estado).toBe("ia");
+        expect(t.sock.addChatLabel).toHaveBeenCalledWith(CLIENTE, "L-Aguardando resposta");
+    });
+
+    it("publicação que deixou de ser válida: segue com a última versão válida da mesma sessão", async () => {
+        db.estado.treino = TREINO;
+        expect(await usarAtendenteNovo(SESSAO)).toEqual(TREINO);
+        db.estado.treino = { quebrado: true };
+        vi.setSystemTime(T0.getTime() + 31_000);
+        expect(await usarAtendenteNovo(SESSAO)).toEqual(TREINO);
+        expect(await usarAtendenteNovo("sessao-b")).toBeNull();
     });
 });
 

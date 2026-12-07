@@ -17,7 +17,7 @@ import { dadosPausar, dadosRetomar } from "@/modules/atendimento-comum/pausa";
 import { quemPodeEnviar } from "@/modules/atendimento-comum/precedencia";
 import { ehComandoDevolver, iaPausada, pessoaAssumiu, primeiroNome, salaoAberto } from "./estado";
 import { ETIQUETAS_INTERESSE_PADRAO, MSG_AUDIO, MSG_SO_TEXTO, MSG_TRANSFERENCIA, responderSalao, type MotivoRecepcao, type PedidoRecepcao } from "./motor";
-import { responderComTreino, usarAtendenteNovo } from "@/modules/atendente/integracao";
+import { responderComTreino, sessaoUsaMotorLegado, usarAtendenteNovo } from "@/modules/atendente/integracao";
 import { registrarCorrecaoHumana } from "@/modules/atendente/sugestoes";
 
 /**
@@ -345,6 +345,15 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
             return true;
         };
 
+        const treino = await usarAtendenteNovo(sessionId);
+        if (!treino && !sessaoUsaMotorLegado(sessionId)) {
+            // Nunca responder um negócio com a persona e a base de outro: a IA para e a conversa fica com a equipe.
+            logger.error(TAG, `IA parada na sessão ${sessionId}: sem treino publicado válido`);
+            const avisou = await chamarRecepcao({ motivo: "duvida", resumo: "Atendente sem treino publicado válido: a IA não respondeu esta conversa." });
+            if (!avisou && cfg.etiquetaAguardando) await aplicarEtiqueta(sock, sessionId, jid, cfg.etiquetaAguardando);
+            return;
+        }
+
         let mensagens: string[];
         let chamou = false;
         if (p.audio) {
@@ -362,8 +371,7 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
             while (ordem.length && !ordem[ordem.length - 1].fromMe) ordem.pop();
             const historico = ordem.map((m) => ({ direcao: (m.fromMe ? "out" : "in") as "in" | "out", texto: m.content ?? "" }));
 
-            // treino publicado: motor neutro; sem treino, erro ou número de barraca: o motor legado abaixo, igual a antes
-            const treino = await usarAtendenteNovo(sessionId);
+            // treino publicado: motor neutro; sem treino (só sessão legada chega aqui): o motor legado abaixo, igual a antes
             const r = treino
                 ? await responderComTreino({ llm, treino, sessionId, jid, historico, textos: p.textos, nomePerfil, agora, atendimentoHumanoAberto: salaoAberto(cfg, agora), etiquetas: cfg.etiquetasInteresse, etiquetaAguardando: cfg.etiquetaAguardando, chamarRecepcao, etiquetar: (e: string) => aplicarEtiqueta(sock, sessionId, jid, e) })
                 : await responderSalao(

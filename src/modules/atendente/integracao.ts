@@ -9,9 +9,10 @@ import { responderAtendente, type PedidoPessoa } from "./motor";
 import type { Treino } from "./treino";
 
 /**
- * Ponte entre o agente do salão (agente.ts) e a atendente neutra. Sessão com treino publicado responde pelo motor novo;
- * sem treino (ou com erro ao carregar) segue o motor legado, exatamente como antes. A pausa, o debounce, o envio e o
- * registro de origem continuam em agente.ts, iguais para os dois motores.
+ * Ponte entre o agente do salão (agente.ts) e a atendente neutra. Sessão com treino publicado responde pelo motor novo.
+ * Sem treino (ou com erro ao carregar e sem versão conhecida), só as sessões de AGENTE_SESSOES_LEGADO usam o motor legado
+ * (persona e base do salão); nas demais a IA para e a equipe é avisada. A pausa, o debounce, o envio e o registro de
+ * origem continuam em agente.ts, iguais para os dois motores.
  */
 
 const TAG = "Atendente";
@@ -28,7 +29,12 @@ export function limparCacheAtendente(sessionId?: string): void {
     else cache.clear();
 }
 
-/** Treino publicado da sessão, ou null = usar o motor legado. Cache de 30 s, inclusive do "não tem". */
+/** true só para as sessões listadas em AGENTE_SESSOES_LEGADO (separadas por vírgula). Vazio = nenhuma. */
+export function sessaoUsaMotorLegado(sessionId: string): boolean {
+    return (process.env.AGENTE_SESSOES_LEGADO ?? "").split(",").some((s) => s.trim() === sessionId);
+}
+
+/** Treino publicado da sessão (ou o último válido conhecido), ou null. Cache de 30 s, inclusive do "não tem". */
 export async function usarAtendenteNovo(sessionId: string): Promise<Treino | null> {
     // Número de barraca do Sai aê é do bot de pedidos: nunca entra no motor novo, mesmo com treino publicado.
     if (await sessaoEhDeBarraca(sessionId)) return null;
@@ -39,12 +45,12 @@ export async function usarAtendenteNovo(sessionId: string): Promise<Treino | nul
         cache.set(sessionId, { em: Date.now(), treino });
         return treino;
     } catch (e) {
-        // Erro passageiro: serve o último valor conhecido (mesmo vencido), para um negócio publicado não cair na persona do
-        // salão; sem nenhum valor (primeira carga, tabela ainda inexistente), legado. O erro também fica 30 s no cache: uma
+        // Erro ou publicação quebrada: serve o último valor conhecido da mesma sessão (mesmo vencido); sem nenhum valor
+        // (primeira carga, tabela ainda inexistente), null. O erro também fica 30 s no cache: uma
         // consulta e um aviso por janela.
         const treino = hit?.treino ?? null;
         cache.set(sessionId, { em: Date.now(), treino });
-        logger.warn(TAG, `não consegui carregar o treino publicado; ${treino ? "uso o último conhecido" : "segue o motor legado"}: ${(e as { name?: string })?.name ?? "erro"}`);
+        logger.warn(TAG, `não consegui carregar o treino publicado; ${treino ? "uso o último conhecido" : "sem treino disponível"}: ${(e as { name?: string })?.name ?? "erro"}`);
         return treino;
     }
 }

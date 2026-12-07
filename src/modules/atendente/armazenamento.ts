@@ -55,18 +55,17 @@ export async function reverter(sessionId: string, versao: number): Promise<void>
     });
 }
 
-/** Treino da versão publicada, ou null se não há publicação ou o JSON gravado não passa no schema (nunca derruba quem chama). */
+/** Treino da versão publicada, ou null se não há publicação. Publicação quebrada (versão sumida ou JSON inválido) lança. */
 export async function carregarPublicado(sessionId: string): Promise<Treino | null> {
     const treino = await prisma.atendenteTreino.findUnique({ where: { sessionId } });
     if (!treino || treino.publicadoVersao == null) return null;
     const v = await prisma.atendenteVersao.findUnique({
         where: { sessionId_versao: { sessionId, versao: treino.publicadoVersao } },
     });
-    if (!v) return null;
-    const r = TreinoSchema.safeParse(v.conteudo);
+    const r = TreinoSchema.safeParse(v?.conteudo);
     if (!r.success) {
-        logger.warn(TAG, `treino publicado (versão ${treino.publicadoVersao}) inválido na sessão ${sessionId}; ignorado`);
-        return null;
+        logger.warn(TAG, `treino publicado (versão ${treino.publicadoVersao}) inválido na sessão ${sessionId}`);
+        throw new Error("treino publicado inválido");
     }
     return r.data;
 }

@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
     quebrarTreino: false,
     sessoes: ["s1"],
     treinoPor: null as Record<string, any> | null,
+    legado: true,
     enviados: [] as { jid: string; texto: string }[],
 }));
 const sock = vi.hoisted(() => ({
@@ -49,7 +50,7 @@ vi.mock("@/modules/agente-salao/agente", () => ({
     carregarConfigAgente: vi.fn(async () => ({ ativo: true, followUpHoras: 12, followUpTexto: null, etiquetaFollowUp: null, diasAbertos: "1,2,3,4,5,6", horaAbre: 9, horaFecha: 18 })),
     aplicarEtiquetaNaSessao: vi.fn(async () => true),
 }));
-vi.mock("@/modules/atendente/integracao", () => ({ usarAtendenteNovo: vi.fn(async (s: string) => (m.treinoPor ? m.treinoPor[s] ?? null : m.treino)) }));
+vi.mock("@/modules/atendente/integracao", () => ({ sessaoUsaMotorLegado: () => m.legado, usarAtendenteNovo: vi.fn(async (s: string) => (m.treinoPor ? m.treinoPor[s] ?? null : m.treino)) }));
 
 import { proximoFollowUp } from "./followup";
 import { rodarFollowUps } from "@/modules/agente-salao/followup";
@@ -139,6 +140,7 @@ describe("rodarFollowUps com treino publicado", () => {
         m.quebrarTreino = false;
         m.sessoes = ["s1"];
         m.treinoPor = null;
+        m.legado = true;
         m.enviados = [];
     });
     afterEach(() => vi.useRealTimers());
@@ -210,5 +212,12 @@ describe("rodarFollowUps com treino publicado", () => {
         expect(await rodar()).toBe(1);
         expect(m.enviados[0].texto).toMatch(/^Oi, Ana! Passando pra ver se você conseguiu decidir/);
         expect(m.convs[0]).toMatchObject({ followUpEnvios: 0, ultimaIaPerguntou: false, followUpEm: expect.any(Date) });
+    });
+    it("sessão comercial sem treino não recebe o lembrete do salão", async () => {
+        m.treino = null;
+        m.legado = false;
+        m.convs = [linha("5561900000001", { ultimaIaPerguntou: true, ultimaIaAt: hAntes(12.5), ultimaInboundAt: hAntes(13) })];
+        expect(await rodar()).toBe(0);
+        expect(m.enviados).toEqual([]);
     });
 });
