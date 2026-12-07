@@ -255,6 +255,19 @@ describe("sessão comercial (fora de AGENTE_SESSOES_LEGADO)", () => {
     });
 });
 
+describe("cada empresa com a sua base", () => {
+    it("duas sessões publicadas recebem cada uma o seu treino", async () => {
+        const porSessao: Record<string, unknown> = { "empresa-a": MODELOS.agencia, "empresa-b": MODELOS.salao };
+        for (let i = 0; i < 2; i++) {
+            db.prisma.atendenteTreino.findUnique.mockImplementationOnce((async () => ({ publicadoVersao: 1 })) as never);
+            db.prisma.atendenteVersao.findUnique.mockImplementationOnce((async ({ where }: any) => ({ conteudo: porSessao[where.sessionId_versao.sessionId] })) as never);
+        }
+        expect(await usarAtendenteNovo("empresa-a")).toEqual(MODELOS.agencia);
+        expect(await usarAtendenteNovo("empresa-b")).toEqual(MODELOS.salao);
+        expect(await usarAtendenteNovo("empresa-a")).toEqual(MODELOS.agencia);
+    });
+});
+
 describe("registrarVenda", () => {
     it("grava a venda", async () => {
         expect(await registrarVenda(SESSAO, CLIENTE, { descricao: "Plano Básico", valorCentavos: 90000 })).toBe(true);
