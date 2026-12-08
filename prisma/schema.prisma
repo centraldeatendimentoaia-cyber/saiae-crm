@@ -89,6 +89,7 @@ model Session {
   webhooks          Webhook[]
   botConfig         BotConfig?
   sessionAccesses   SessionAccess[]
+  conversas         Conversa[]
 }
 
 model Contact {
@@ -1070,4 +1071,32 @@ model ResultEvent {
   @@unique([userId, sessionId, dedupKey])
   @@index([userId, sessionId, ocorridoEm])
   @@index([userId, sessionId, importacaoId])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Caixa de entrada unificada (fase C, docs/gestao-tecnica/varredura-conversas.md). Só acréscimo.
+// Uma linha por conversa com o resumo que a lista mostra, para a lista não varrer `Message` com GROUP BY.
+// WhatsApp grava aqui junto com cada mensagem (best effort: `Message` continua sendo a fonte da verdade).
+// Instagram e Messenger entram na fase D com a própria chave de conta (coluna nova, também só acréscimo).
+// ---------------------------------------------------------------------------------------------
+
+/// Resumo de uma conversa. `chaveExterna` = o JID como está em `Message.remoteJid` (telefone quando conhecido).
+/// Respeita a retenção: `ultimaTexto` é limpo junto com as mensagens (src/lib/retention.ts).
+model Conversa {
+  id               String   @id @default(cuid())
+  canal            String   @default("whatsapp") // whatsapp | (instagram | messenger na fase D)
+  sessionId        String? // Session.id (cuid); cascata apaga o resumo junto com a sessão
+  chaveExterna     String
+  ultimaMensagemEm DateTime
+  ultimaTexto      String?  @db.VarChar(255) // começo do texto/legenda da última mensagem
+  ultimaTipo       String   @default("TEXT") // MessageType
+  ultimaDirecao    String   @default("in") // in | out
+  naoLidas         Int      @default(0)
+  criadoEm         DateTime @default(now())
+  atualizadoEm     DateTime @updatedAt
+
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, chaveExterna])
+  @@index([sessionId, ultimaMensagemEm])
 }

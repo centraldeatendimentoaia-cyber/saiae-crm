@@ -134,6 +134,35 @@ model ConversaMensagem {
   - **Não testado contra MySQL real:** a consulta SQL nova (`ultimasPorJid`) e as consultas de não lidas só têm teste
     nas partes puras. Conferir a lista com dados reais antes de publicar.
 
+- **Fase C implementada, ainda desligada:** tabela `Conversa`, gravação junto com cada mensagem, cópia das conversas
+  atuais e a lista lendo dela atrás da flag `CONVERSAS_LISTA_UNIFICADA` (padrão desligada).
+  Diferenças em relação ao desenho acima, de propósito:
+  - `Conversa` usa `sessionId` com FK e cascata (o resumo some junto com a sessão) em vez de `userId`/`contaId`; não há
+    `userId` porque `Message` e `Contact` também não têm. `estado`, `responsavelId`, `janelaAte` e `ConversaMensagem`
+    ficam para a fase D, quando houver outros canais (adição simples).
+  - O resumo guarda `ultimaTexto` (até 200 caracteres), `ultimaTipo`, `ultimaDirecao` e `naoLidas`. A prévia
+    formatada continua sendo montada na tela (`previaDaMensagem`).
+  - **Privacidade:** o texto do resumo é limpo pela retenção diária (`MESSAGE_RETENTION_DAYS`, padrão 90 dias), junto
+    com as mensagens. A linha da conversa continua (JID e hora), então a lista passa a mostrar conversas com mais de
+    90 dias, sem texto.
+  - Gravação é best effort (`gancho.ts`): se a tabela não existir ou o banco falhar, a mensagem é salva do mesmo jeito e
+    só sai um aviso por minuto no log.
+  - LID e telefone: a conversa que existia sob o LID passa para o telefone quando a ligação fica conhecida
+    (`fundirConversaLid`), tanto ao receber mensagem quanto em `unificarConversasLid`.
+
+### Como ligar a fase C (nada disso foi executado)
+
+1. `npm run db:push` no banco autorizado (cria só a tabela `Conversa`).
+2. Para cada sessão: `npm run conversas:copiar -- --sessao <id>` (simulação) e depois
+   `npm run conversas:copiar -- --sessao <id> --aplicar --confirmo-ambiente`. O script mostra o host do banco antes.
+3. Conferir uma sessão pela lista com `CONVERSAS_LISTA_UNIFICADA=true` em ambiente de teste: ordem, prévias, não lidas e
+   conversas de grupo.
+4. Ligar em produção. Para voltar atrás, basta desligar a flag; `Message` nunca deixou de ser gravada.
+
+Limitações conhecidas: a cópia usa a mesma paginação por hora da lista atual, então duas conversas com a mesma hora
+exata na borda de uma página podem ficar de fora (rodar de novo não resolve; é a mesma limitação da lista de hoje).
+Conversas com mensagem entre a cópia e o `db:push` ficam corretas porque o gancho grava desde o `db:push`.
+
 ## Ordem sugerida
 
 Prioridade do dono: entregar resultado (cliente agendado/fechado) trabalhando no CRM, com etiquetas que mostram sozinhas

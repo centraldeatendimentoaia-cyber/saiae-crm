@@ -13,6 +13,7 @@
     "make-admin": "node scripts/setup-admin.js",
     "postinstall": "patch-package",
     "db:backup": "node scripts/backup-db.js",
+    "conversas:copiar": "tsx scripts/copiar-conversas.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

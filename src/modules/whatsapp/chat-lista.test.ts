@@ -70,6 +70,10 @@ describe("combinarUltimas", () => {
         );
         expect(r).toEqual([{ remoteJid: TEL, timestamp: ts, content: null, type: "AUDIO" }]);
     });
+    it("leva junto quem enviou a última mensagem", () => {
+        const r = combinarUltimas([{ remoteJid: TEL, timestamp: new Date(1000), id: "m" }], [{ id: "m", content: "oi", type: "TEXT", fromMe: true }]);
+        expect(r[0].fromMe).toBe(true);
+    });
     it("id que sumiu entre as duas consultas não derruba a lista", () => {
         const r = combinarUltimas([{ remoteJid: TEL, timestamp: new Date(1000), id: "x" }], []);
         expect(r).toHaveLength(1);

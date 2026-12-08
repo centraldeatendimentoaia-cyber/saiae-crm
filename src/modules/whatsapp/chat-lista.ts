@@ -6,6 +6,8 @@ export interface LinhaConversa {
     content: string | null;
     timestamp: Date;
     type: string;
+    /** Quem enviou a última mensagem (nós = true). Ausente em linhas antigas/testes. */
+    fromMe?: boolean;
 }
 
 export interface ConversaJuntada {
@@ -80,10 +82,10 @@ export interface UltimaId { remoteJid: string; timestamp: Date; id: string }
  * `MAX(content)` e `MAX(type)` separados, e duas mensagens no mesmo segundo podiam misturar texto de uma com tipo de outra).
  * Linha cujo id não foi encontrado (apagada entre as duas consultas) fica com texto vazio e tipo TEXT.
  */
-export function combinarUltimas(ids: UltimaId[], mensagens: { id: string; content: string | null; type: string }[]): LinhaConversa[] {
+export function combinarUltimas(ids: UltimaId[], mensagens: { id: string; content: string | null; type: string; fromMe?: boolean }[]): LinhaConversa[] {
     const porId = new Map(mensagens.map((m) => [m.id, m]));
     return ids.map((u) => {
         const m = porId.get(u.id);
-        return { remoteJid: u.remoteJid, timestamp: u.timestamp, content: m?.content ?? null, type: m?.type ?? "TEXT" };
+        return { remoteJid: u.remoteJid, timestamp: u.timestamp, content: m?.content ?? null, type: m?.type ?? "TEXT", ...(m?.fromMe === undefined ? {} : { fromMe: m.fromMe }) };
     });
 }

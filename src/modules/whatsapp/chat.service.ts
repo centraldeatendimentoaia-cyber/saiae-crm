@@ -23,7 +23,7 @@ export interface ChatListItem {
     notify: string | null;
     profilePic: string | null;
     unread: number;
-    lastMessage: { content: string | null; timestamp: string; type: string };
+    lastMessage: { content: string | null; timestamp: string; type: string; fromMe?: boolean };
 }
 
 /** Mídia de uma requisição de envio: uma URL a baixar ou os bytes já prontos. */
@@ -98,7 +98,7 @@ export class ChatService {
         if (grupos.length === 0) return [];
         const mensagens = await prisma.message.findMany({
             where: { id: { in: grupos.map((g) => g.id) } },
-            select: { id: true, content: true, type: true },
+            select: { id: true, content: true, type: true, fromMe: true },
         });
         return combinarUltimas(grupos, mensagens);
     }
@@ -136,6 +136,11 @@ export class ChatService {
      * `proximoCursor` vem da última linha bruta da página, para a paginação não pular conversas ao juntar.
      */
     static async getChatsPage(dbSessionId: string, limit = 50, before?: string, search?: string, filtro?: FiltroConversas) {
+        // Fase C: com a flag ligada, a lista lê o resumo pronto de `Conversa` (sem varrer `Message`).
+        // Desligada por padrão: ligar só depois de `db:push` e da cópia das conversas (scripts/copiar-conversas.ts).
+        if (process.env.CONVERSAS_LISTA_UNIFICADA?.trim().toLowerCase() === "true") {
+            return ChatService.getChatsPageUnificada(dbSessionId, limit, before, search, filtro);
+        }
         const vazia = { chats: [] as ChatListItem[], hasMore: false, proximoCursor: null as string | null };
         const busca = search?.trim();
         const jidsBusca = busca ? await ChatService.jidsDaBusca(dbSessionId, busca) : undefined;
@@ -210,10 +215,59 @@ export class ChatService {
                 notify: primeiro("notify"),
                 profilePic: primeiro("profilePic"),
                 unread: unreadMap.get(c.jid) ?? 0,
-                lastMessage: { content: c.ultima.content, timestamp: c.ultima.timestamp.toISOString(), type: c.ultima.type }
+                lastMessage: { content: c.ultima.content, timestamp: c.ultima.timestamp.toISOString(), type: c.ultima.type, fromMe: c.ultima.fromMe }
             };
         });
         return { chats, hasMore, proximoCursor };
+    }
+
+    /**
+     * Mesma saída de `getChatsPage`, lida da tabela `Conversa`. Telefone e LID já vêm fundidos na gravação
+     * (`fundirConversaLid`); aqui só se juntam os nomes e os JIDs equivalentes que a tela usa para casar mensagens do socket.
+     */
+    private static async getChatsPageUnificada(dbSessionId: string, limit: number, before?: string, search?: string, filtro?: FiltroConversas) {
+        const busca = search?.trim();
+        const jidsBusca = busca ? await ChatService.jidsDaBusca(dbSessionId, busca) : undefined;
+        const soNumero = busca?.replace(/[\s+()-]/g, "") ?? "";
+        const termoJid = busca ? (/^\d+$/.test(soNumero) ? soNumero : busca) : undefined;
+
+        const e: Prisma.ConversaWhereInput[] = [{ sessionId: dbSessionId }];
+        if (before) e.push({ ultimaMensagemEm: { lt: new Date(before) } });
+        if (filtro === "grupos") e.push({ chaveExterna: { endsWith: "@g.us" } });
+        if (filtro === "clientes") e.push({ NOT: { chaveExterna: { endsWith: "@g.us" } } });
+        if (busca) e.push({ OR: [...(jidsBusca?.length ? [{ chaveExterna: { in: jidsBusca } }] : []), { chaveExterna: { contains: termoJid } }] });
+
+        const linhas = await prisma.conversa.findMany({ where: { AND: e }, orderBy: [{ ultimaMensagemEm: "desc" }, { id: "desc" }], take: limit });
+        const vazia = { chats: [] as ChatListItem[], hasMore: false, proximoCursor: null as string | null };
+        if (linhas.length === 0) return vazia;
+
+        const chaves = linhas.map((l) => l.chaveExterna);
+        const classes = agruparJidsEquivalentes(await ChatService.contatosLigados(dbSessionId, chaves));
+        const todos = [...new Set(chaves.flatMap((c) => [c, ...(classes.get(c) ?? [])]))];
+        const [infoContatos, groups] = await Promise.all([
+            prisma.contact.findMany({ where: { sessionId: dbSessionId, jid: { in: todos } }, select: { jid: true, name: true, notify: true, profilePic: true } }),
+            prisma.group.findMany({ where: { sessionId: dbSessionId, jid: { in: chaves } }, select: { jid: true, subject: true } }),
+        ]);
+        const infoMap = new Map<string, { name: string | null; notify: string | null; profilePic: string | null }>();
+        infoContatos.forEach((c) => infoMap.set(c.jid, { name: c.name, notify: c.notify, profilePic: c.profilePic }));
+        groups.forEach((g) => infoMap.set(g.jid, { name: g.subject, notify: g.subject, profilePic: null }));
+
+        const chats: ChatListItem[] = linhas.map((l) => {
+            const jids = [...new Set([l.chaveExterna, ...(classes.get(l.chaveExterna) ?? [])])];
+            const infos = jids.map((j) => infoMap.get(j)).filter((i): i is NonNullable<typeof i> => !!i);
+            const primeiro = (k: "name" | "notify" | "profilePic") => infos.find((i) => i[k])?.[k] ?? null;
+            return {
+                jid: l.chaveExterna,
+                jids,
+                phoneJid: l.chaveExterna,
+                name: primeiro("name"),
+                notify: primeiro("notify"),
+                profilePic: primeiro("profilePic"),
+                unread: l.naoLidas,
+                lastMessage: { content: l.ultimaTexto, timestamp: l.ultimaMensagemEm.toISOString(), type: l.ultimaTipo, fromMe: l.ultimaDirecao === "out" },
+            };
+        });
+        return { chats, hasMore: linhas.length >= limit, proximoCursor: linhas[linhas.length - 1].ultimaMensagemEm.toISOString() as string | null };
     }
 
     /** Lista de conversas (sem os dados de paginação). */

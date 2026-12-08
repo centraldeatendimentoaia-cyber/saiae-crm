@@ -4,6 +4,7 @@ import { errorMessage } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { ChatService, type FiltroConversas } from "@/modules/whatsapp/chat.service";
+import { marcarLidaSegura } from "@/modules/conversas/gancho";
 import { registrarRespostaDaEquipe } from "@/modules/agente-salao/assumir";
 import { getAuthenticatedUserForAction } from "@/lib/server-action-auth";
 import { canAccessSession } from "@/lib/api-auth";
@@ -152,6 +153,7 @@ export async function markChatRead(sessionId: string, jid: string) {
     // Telefone e LID da mesma pessoa são uma conversa só: marca todos como lidos.
     const agora = new Date();
     const jids = await ChatService.jidsEquivalentes(session.id, jid);
+    await marcarLidaSegura(session.id, jids);
     await Promise.all(jids.map((j) => prisma.chatRead.upsert({
         where: { sessionId_jid: { sessionId: session.id, jid: j } },
         create: { sessionId: session.id, jid: j, lastReadAt: agora },

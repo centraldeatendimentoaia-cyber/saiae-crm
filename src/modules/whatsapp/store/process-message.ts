@@ -6,6 +6,7 @@ import { onMessageReceived, onMessageSent, dispatchWebhook, downloadAndSaveMedia
 import { resolveToPhoneJid, isLidJid, normalizeJid, telefoneDoLid } from "@/lib/jid-utils";
 import { Server } from "socket.io";
 import { logger } from "@/lib/logger";
+import { fundirLidSegura, registrarMensagemSegura } from "@/modules/conversas/gancho";
 import { ehPrimeiraRecebida, origemDaMensagem, podeSerPrimeiraRecebida, registrarOrigemConversa } from "@/modules/metricas/anuncio";
 
 export async function processAndSaveMessage(
@@ -264,12 +265,25 @@ export async function processAndSaveMessage(
             }
         });
         
+        // Resumo da conversa para a lista (best effort: nunca atrasa nem derruba o salvamento da mensagem).
+        void registrarMensagemSegura({
+            sessionId: dbSessionId,
+            chave: normalizeJid(normalizedRemoteJid),
+            fromMe: fromMe || false,
+            tipo: messageType,
+            texto: text,
+            timestamp,
+            aoVivo: triggerWebhook,
+        });
+
         // Ensure contact exists (Upsert Contact)
         const finalRemoteJid = normalizeJid(normalizedRemoteJid);
         if (remoteJid && !remoteJid.includes('@g.us') && !remoteJid.includes('status@broadcast')) {
             const contactJid = finalRemoteJid; // Use fully normalized JID
             // Guarda a ligação telefone <-> LID no contato: é ela que junta as duas conversas na lista.
             const lidDaConversa = isLidJid(remoteJid) && !isLidJid(contactJid) ? remoteJid : undefined;
+            // A ligação ficou conhecida agora: a conversa que já existia sob o LID passa para o telefone.
+            if (lidDaConversa) void fundirLidSegura(dbSessionId, lidDaConversa, contactJid);
             const contact = await prisma.contact.upsert({
                 where: { sessionId_jid: { sessionId: dbSessionId, jid: contactJid } },
                 create: {

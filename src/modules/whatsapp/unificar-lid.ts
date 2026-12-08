@@ -2,6 +2,7 @@ import type { WASocket } from "@whiskeysockets/baileys";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { resolveToPhoneJid, telefoneDoLid } from "@/lib/jid-utils";
+import { fundirLidSegura } from "@/modules/conversas/gancho";
 
 /**
  * Passa para o telefone as mensagens antigas guardadas sob um LID (a conversa "da cliente" separada da conversa
@@ -24,6 +25,7 @@ export async function unificarConversasLid(sock: WASocket, dbSessionId: string):
                 create: { sessionId: dbSessionId, jid: telefone, lid },
                 update: { lid }
             });
+            await fundirLidSegura(dbSessionId, lid, telefone);
             unificados++;
         } catch (e) {
             logger.error("UnificarLid", `falha ao unificar ${lid}`, e);

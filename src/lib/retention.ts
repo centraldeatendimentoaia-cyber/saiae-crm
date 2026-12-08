@@ -4,6 +4,7 @@ import { withJobLock } from "@/lib/job-lock";
 import cron from "node-cron";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import { limparTextoAntigo } from "@/modules/conversas/armazenamento";
 import { limparMensagensAntigas } from "@/modules/ia-atendimento/store";
 import { limparLeadsAntigos } from "@/modules/ia-atendimento/vendas/lead-store";
 
@@ -57,6 +58,14 @@ export async function runRetention(): Promise<void> {
                 total += ids.length;
             }
             if (total) logger.info("Retention", `${total} mensagens com mais de ${msgDays} dias apagadas`);
+
+            // O resumo da conversa guarda o começo do texto da última mensagem: sai junto com as mensagens apagadas.
+            try {
+                const limpas = await limparTextoAntigo(prisma, cutoff);
+                if (limpas) logger.info("Retention", `${limpas} resumos de conversa com mais de ${msgDays} dias sem texto`);
+            } catch (e) {
+                logger.warn("Retention", `limpeza do texto das conversas falhou: ${e instanceof Error ? e.name : "erro"}`);
+            }
         }
 
         // Conversas da IA no WhatsApp: retenção fixa de 30 dias (spec da fase 1).
