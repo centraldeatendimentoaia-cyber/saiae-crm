@@ -286,7 +286,7 @@ export default function AtendenteTreinoPage() {
                             <Card>
                                 <CardHeader>
                                     <CardTitle>Versões publicadas</CardTitle>
-                                    <CardDescription>{publicadoVersao ? `No ar agora: versão ${publicadoVersao}.` : "Nada publicado ainda: esta sessão usa o agente padrão."}</CardDescription>
+                                    <CardDescription>{publicadoVersao ? `No ar agora: versão ${publicadoVersao}.` : "Nada publicado ainda: a IA não responde nesta sessão até você publicar (só as sessões do atendente antigo usam o agente padrão)."}</CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-2">
                                     {versoes.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma versão publicada.</p>}
