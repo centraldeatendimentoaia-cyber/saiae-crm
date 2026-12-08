@@ -1,0 +1,248 @@
+# Desenho: pipeline de negócios (kanban)
+
+Estado: **proposta, nada implementado.** Referência de produto: pipeline do [wacrm](https://github.com/ArnasDon/wacrm)
+(MIT). Foi lido o código do wacrm (migração `001`/`002`, `pipeline-board.tsx`, `deal-card.tsx`, `stage-sync.ts`);
+**não** foi copiado código, só o modelo de dados e a ideia de tela.
+
+## Problema
+
+O Saiaê tem conversa, etiquetas, IA e funil de resultados, mas **não tem a entidade "negócio"**: nada diz em que etapa
+de venda uma pessoa está, quanto vale, quem cuida ou por que se perdeu. O funil em `src/modules/resultados/funil.ts`
+conta eventos importados (agenda/venda), não acompanha negócios em andamento.
+
+## O que aproveitar do wacrm (e o que não)
+
+| Ideia do wacrm | Decisão |
+|---|---|
+| Três tabelas: `pipelines`, `pipeline_stages`, `deals` | Aproveitar, com nomes em português e escopo por **sessão** |
+| `deals.status` = `open`/`won`/`lost` | Aproveitar (`ABERTO`/`GANHO`/`PERDIDO`) e acrescentar motivo de perda |
+| `deal.contact_id` + `conversation_id` | Só `contactId`: no Saiaê a conversa é `(sessionId, remoteJid)` e não tem tabela própria |
+| Mover card = `update stage_id` | Aproveitar, mas gravar também um **histórico de movimentos** (o wacrm não grava; sem isso não há funil de conversão) |
+| Ordem dos cards na coluna | O wacrm não guarda. Acrescentar `posicao` |
+| RLS do Supabase | Não se aplica. O isolamento aqui é por `sessionId` + `SessionAccess` (ver etapa 2) |
+| Cores por etapa, valor total por coluna, `@dnd-kit` com teclado | Aproveitar na tela |
+
+## Modelo de dados (Prisma, só acréscimo)
+
+Nomes em português, como `IaConversa` e `AutomationFlow`. Nenhum model existente é alterado, para o `db:push` ser aditivo
+(como já se faz nos blocos "só acréscimo" do schema).
+
+```prisma
+enum StatusNegocio {
+  ABERTO
+  GANHO
+  PERDIDO
+}
+
+/// Um funil por sessão (número). A sessão é a fronteira de isolamento, igual a Contact e Message.
+model Pipeline {
+  id        String   @id @default(cuid())
+  sessionId String
+  nome      String
+  padrao    Boolean  @default(false) // o funil aberto por padrão na tela
+  criadoEm  DateTime @default(now())
+
+  session Session        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  etapas  PipelineEtapa[]
+  negocios Negocio[]
+
+  @@unique([sessionId, nome])
+  @@index([sessionId])
+}
+
+model PipelineEtapa {
+  id         String @id @default(cuid())
+  pipelineId String
+  nome       String
+  posicao    Int
+  cor        String @default("#3b82f6")
+  /// Etapa terminal opcional: cair nela fecha o negócio como GANHO ou PERDIDO.
+  fecha      StatusNegocio?
+  /// Etiqueta de estado ligada à etapa (P3). Sem relação Prisma para não alterar `Label`; validada no servidor
+  /// (mesma sessão) ao salvar.
+  etiquetaId String?
+
+  pipeline Pipeline  @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  negocios Negocio[]
+
+  @@index([pipelineId, posicao])
+}
+
+model Negocio {
+  id                String         @id @default(cuid())
+  sessionId         String // redundante com pipeline.sessionId, de propósito: filtro e índice sem join
+  pipelineId        String
+  etapaId           String
+  contactId         String?        // SetNull: apagar o contato não apaga o histórico do negócio
+  titulo            String
+  valorCentavos     Int            @default(0) // inteiro, como ResultEvent.valorCentavos (sem Decimal/float)
+  status            StatusNegocio  @default(ABERTO)
+  motivoPerda       String?
+  responsavelId     String?        // User.id; null = sem dono
+  previsaoFechamento DateTime?
+  fechadoEm         DateTime?
+  posicao           Int            @default(0) // ordem do card dentro da etapa
+  origem            String         @default("manual") // manual | ia | automacao | importacao
+  notas             String?        @db.Text
+  criadoEm          DateTime       @default(now())
+  atualizadoEm      DateTime       @updatedAt
+
+  pipeline  Pipeline       @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  etapa     PipelineEtapa  @relation(fields: [etapaId], references: [id])
+  contact   Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  historico NegocioMovimento[]
+
+  @@index([sessionId, pipelineId, etapaId, posicao])
+  @@index([sessionId, contactId])
+  @@index([sessionId, status])
+}
+
+/// Cada mudança de etapa/status. Alimenta o funil de conversão e a auditoria ("quem moveu").
+model NegocioMovimento {
+  id          String   @id @default(cuid())
+  negocioId   String
+  deEtapaId   String?
+  paraEtapaId String
+  ator        String // usuario:<id> | ia | automacao:<fluxoId> | sistema
+  criadoEm    DateTime @default(now())
+
+  negocio Negocio @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+
+  @@index([negocioId, criadoEm])
+}
+```
+
+Relações inversas a acrescentar em `Session` (`pipelines Pipeline[]`) e `Contact` (`negocios Negocio[]`). É a única edição
+em models existentes e é só uma linha de relação em cada, sem coluna nova.
+
+Observações:
+
+- `Pipeline.sessionId` referencia `Session.id` (cuid), igual a `Contact`. Já `ResultEvent` e `AgenteConfig` usam o
+  `sessionId` do Baileys (string). **Decidir antes de implementar qual dos dois usar**; recomendo o `Session.id` com FK,
+  porque dá `onDelete: Cascade` de graça.
+- Valor em centavos inteiros, igual a `ResultEvent`, para evitar `Decimal` no Prisma/MySQL e erro de ponto flutuante.
+- Etapas padrão ao criar o funil: Novo contato, Em conversa, Proposta, Negociação, Ganho (`fecha: GANHO`), Perdido
+  (`fecha: PERDIDO`).
+
+## Regras de negócio
+
+1. Mover para etapa com `fecha` define `status`, `fechadoEm` e (se perdido) exige `motivoPerda`. Mover de volta para uma
+   etapa sem `fecha` reabre o negócio.
+2. Mover um negócio **nunca envia mensagem de WhatsApp.** Qualquer envio por mudança de etapa é uma automação explícita,
+   ligada pelo dono (fora do escopo de P3, que só troca estado e etiqueta). Isso segue a regra do AGENTS.md sobre mensagens reais.
+3. Um contato pode ter vários negócios, mas só **um aberto por funil** (índice lógico validado na criação), para o card
+   não duplicar quando o cliente volta a escrever.
+4. Contato com `@lid` e telefone: o negócio aponta para o `Contact` que existir; a deduplicação de `jid`/`lid` já é um
+   problema conhecido do modelo atual (`remoteJidAlt`). Não resolver aqui, mas **testar** que duas identidades do mesmo
+   contato não geram dois negócios abertos.
+5. Todo acesso passa pela checagem de sessão já usada nas rotas (`src/lib/api-auth.ts`, `SessionAccess`). Trocar o
+   `sessionId` na URL por outro que o usuário não vê tem de dar 403/404, com teste no estilo de
+   `isolamento-sessao.test.ts`.
+
+## API
+
+Rotas novas, mesmo padrão de `src/app/api/<recurso>/[sessionId]`, corpo validado com Zod:
+
+| Método | Rota | Para quê |
+|---|---|---|
+| `GET`/`POST` | `/api/pipelines/[sessionId]` | listar (com etapas) e criar funil |
+| `PATCH`/`DELETE` | `/api/pipelines/[sessionId]/[id]` | renomear, reordenar etapas, apagar (só vazio) |
+| `GET`/`POST` | `/api/negocios/[sessionId]` | listar por funil/etapa/responsável/status; criar |
+| `PATCH` | `/api/negocios/[sessionId]/[id]` | editar campos |
+| `POST` | `/api/negocios/[sessionId]/[id]/mover` | `{ etapaId, posicao, motivoPerda? }`, grava `NegocioMovimento` |
+
+Lógica pura em `src/modules/pipeline/` (testável sem banco), como `resultados/funil.ts`:
+`mover.ts` (regras 1 e 3), `ordenar.ts` (reposicionar cards e reconciliar etapas, inspirado em `stage-sync.ts`),
+`conversao.ts` (funil de conversão a partir de `NegocioMovimento`).
+
+## Tela
+
+Rota `src/app/dashboard/pipeline/page.tsx`, item novo no menu do dashboard.
+
+- Colunas por etapa com cor, contagem e **valor total** no topo; card com título, contato (nome/telefone), valor,
+  responsável, previsão e selo ganho/perdido.
+- Arrastar para mover (otimista, desfaz se a API falhar), com suporte a teclado.
+- Clique no card abre o painel do negócio com **atalho para a conversa** (`/dashboard/inbox` com o contato) e o
+  histórico de movimentos.
+- Botão "Criar negócio" também dentro da conversa e na lista de contatos.
+- Filtros: responsável, status, período. Configuração do funil: renomear, reordenar, cor, etapa terminal.
+- `@dnd-kit/core` **não está** no `package.json`: é dependência nova (aprovar antes). Alternativa sem dependência: HTML5
+  drag and drop, com pior acessibilidade.
+
+## Fases
+
+Ordem global (inclui as correções da aba de conversas) em [varredura-conversas.md](varredura-conversas.md): A, B, C
+(conversa unificada), depois as fases abaixo, e o multicanal por último. Prioridade do dono: entregar resultado (cliente
+agendado/fechado) com etiquetas que mostram o estado sozinhas.
+
+| Fase | Entrega | Risco |
+|---|---|---|
+| P1 | Schema + `src/modules/pipeline` + rotas + testes (isolamento, mover, ordenar, visão `STAFF`) | baixo; só acréscimo |
+| P2 | Tela do kanban + criar negócio a partir da conversa/contato | médio; UI e dependência nova |
+| P3 | **Estados e etiquetas automáticos** (seção abaixo) | médio; escreve etiquetas e move cards sozinho, por isso cada regra liga por sessão |
+| P4 | **Relatório de resultado** para o cliente (seção abaixo) e métricas: conversão por etapa, tempo por etapa, valor ganho, perdas por motivo | baixo; só leitura |
+| P5 | IA cria/sugere negócio (decisão 3), flag por sessão desligada por padrão | alto; mexe na IA |
+
+### P3: estados e etiquetas automáticos
+
+Objetivo: olhar a lista de conversas e saber em que estado cada cliente está, sem ninguém etiquetar à mão.
+
+- **Etapa <-> etiqueta.** Cada `PipelineEtapa` pode ter uma `Label` ligada (campo novo `etiquetaId`, opcional). Ao mover o
+  negócio, a etiqueta da etapa antiga sai e a da nova entra no chat (`ChatLabel`), **sem tocar nas outras etiquetas** do
+  contato (as de interesse da IA, por exemplo). Só mexe em etiquetas que estão ligadas a alguma etapa.
+- **Sentido inverso.** Trocar a etiqueta de estado à mão na conversa move o negócio. Para não entrar em laço, toda troca
+  grava o `ator` no `NegocioMovimento` e a sincronização ignora mudanças que ela mesma originou.
+- **Regras por evento**, cada uma com chave liga/desliga por sessão e `ator = "regra:<nome>"` no histórico:
+
+  | Evento | Estado destino | Origem do dado |
+  |---|---|---|
+  | Contato novo escreve | Novo contato | mensagem recebida (cria o negócio se não houver aberto) |
+  | Cliente responde depois de nós | Em conversa | mensagem recebida |
+  | Agendamento solicitado/confirmado | Agendado | `ResultEvent` (importação da agenda) ou ação manual |
+  | Comparecimento ou venda | Fechado (ganho) | `ResultEvent` ou ação manual |
+  | Sem resposta por N dias | Perdido, motivo "sem resposta" | tempo; **só sugere** até o dono ligar |
+
+- **Só avança, nunca volta sozinho.** Uma regra só move para uma etapa de posição maior. Voltar é decisão de pessoa.
+- **Nunca envia mensagem.** Regras trocam estado e etiqueta; qualquer aviso ao cliente continua sendo automação explícita.
+- **Etiquetas padrão por funil:** criadas junto com as etapas padrão, com as mesmas cores do kanban.
+- **Teste:** cada regra com caso positivo, caso "já estava adiante" e caso de duas identidades (telefone e `@lid`).
+
+### P4: relatório de resultado
+
+Objetivo: mostrar ao cliente "chegaram X, agendaram Y, fecharam Z" com números defensáveis.
+
+- Página `/dashboard/resultados` estendida (ou aba "Pipeline"), com período, funil por etapa, agendados, fechados, valor
+  ganho e perdas por motivo.
+- **Confiança explícita**, como o painel atual: o que veio de ação humana no pipeline ou de `ResultEvent` confirmado
+  conta como `confirmado`; o que foi inferido por regra automática aparece separado como `inferido`. Nunca um total sem
+  rótulo.
+- Exportação em CSV (já existe `resultados/csv.ts`) e versão para imprimir/PDF para enviar ao cliente.
+- Ganho no pipeline passa a gerar `ResultEvent` do tipo `venda` (idempotente por `dedupKey`). **Decisão pendente:** o campo
+  `fonte` hoje só prevê `importacao_csv`/`importacao_json`; criar a fonte `pipeline`.
+- Relatório por `userId`/sessão, respeitando a regra de `STAFF` (vê só o dele; o relatório do cliente é do dono).
+
+### Pontos a verificar antes de P3 e P5
+
+Os gatilhos atuais de `src/modules/automacoes/gatilhos` são de Instagram/Messenger (`dm_palavra_chave`, `dm_qualquer`,
+`comentario_post`); é preciso confirmar onde ficam os eventos de WhatsApp antes de ligar regras a eles. As regras de P3
+podem ficar fora do motor de automações (chamadas direto do `process-message`), o que é mais simples e mais testável.
+`ResultEvent` exige `dedupKey` e `confianca`.
+
+## Fora de escopo
+
+Orçamentos, faturas e pagamentos (o AgenticCRM tem; aqui a venda continua vindo da comanda/agenda), múltiplas moedas,
+campos personalizados do negócio, e qualquer mudança no comportamento da IA sem flag.
+
+## Decisões do dono
+
+1. **Funil por número**, como proposto.
+2. **`STAFF` vê só os negócios dele** (`responsavelId` = o próprio usuário). `OWNER`/`SUPERADMIN` veem todos da sessão.
+   Consequência: negócio sem responsável fica visível só para o dono; a criação por `STAFF` já nasce com ele como
+   responsável. Todo filtro de listagem e a rota de mover aplicam essa regra no servidor, com teste.
+3. **A IA pode os dois**: criar negócio sozinha e sugerir card para confirmação. Precisa de uma flag por sessão com três
+   modos (`desligado` padrão, `sugerir`, `criar`). Em `sugerir` o card nasce com `origem = "ia_sugestao"` e fica numa
+   área "Sugestões" até alguém aceitar. Entra na fase P5, atrás de flag.
+4. **`@dnd-kit/core` aprovado.**
+
+Dependência registrada em [varredura-conversas.md](varredura-conversas.md): o pipeline deve apontar para a conversa
+unificada (`Conversa`), não só para `Contact`, para funcionar também com Instagram e Messenger.

@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { previaDaMensagem, rotuloDeHora } from "./chat-list-formatos";
 
 export interface ChatContact {
     jid: string;
@@ -43,25 +44,6 @@ export const PAGE_SIZE = parseInt(process.env.NEXT_PUBLIC_CHAT_PAGE_SIZE || "50"
 
 function getDisplayName(chat: ChatContact): string {
     return chat.name || chat.notify || (chat.phoneJid || chat.jid).split('@')[0];
-}
-
-function getMessagePreview(chat: ChatContact): string {
-    if (!chat.lastMessage?.content) return "No messages yet";
-    const content = chat.lastMessage.content;
-    if (chat.lastMessage.type !== "TEXT") {
-        return `📎 ${chat.lastMessage.type.charAt(0) + chat.lastMessage.type.slice(1).toLowerCase()}`;
-    }
-    return content.length > 40 ? content.slice(0, 40) + "…" : content;
-}
-
-function getTimeLabel(timestamp: string): string {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
-    if (diffDays === 0) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (diffDays === 1) return "Yesterday";
-    if (diffDays < 7) return date.toLocaleDateString([], { weekday: 'short' });
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
 // ─── Label Assignment Popover ──────
@@ -110,7 +92,7 @@ function LabelAssignPopover({ sessionId, jid, children }: { sessionId: string; j
                     isAssigned ? next.delete(labelId) : next.add(labelId);
                     return next;
                 });
-                toast.success(isAssigned ? "Label removed" : "Label assigned");
+                toast.success(isAssigned ? "Etiqueta removida" : "Etiqueta atribuída");
             }
         } catch (e) {
             toast.error("Falha ao atualizar a etiqueta");
@@ -225,11 +207,11 @@ export function ChatRow({
                             )}
                         </h4>
                         {chat.lastMessage && (
-                            <span className={cn("text-[11px] flex-shrink-0", (chat.unread ?? 0) > 0 ? "font-bold text-foreground" : "text-muted-foreground")}>{getTimeLabel(chat.lastMessage.timestamp)}</span>
+                            <span className={cn("text-[11px] flex-shrink-0", (chat.unread ?? 0) > 0 ? "font-bold text-foreground" : "text-muted-foreground")}>{rotuloDeHora(chat.lastMessage.timestamp)}</span>
                         )}
                     </div>
                     <div className="flex items-center justify-between gap-2 mt-0.5">
-                        <p className={cn("text-xs truncate", (chat.unread ?? 0) > 0 ? "font-semibold text-foreground" : "text-muted-foreground")}>{getMessagePreview(chat)}</p>
+                        <p className={cn("text-xs truncate", (chat.unread ?? 0) > 0 ? "font-semibold text-foreground" : "text-muted-foreground")}>{previaDaMensagem(chat.lastMessage)}</p>
                         {(chat.unread ?? 0) > 0 && (
                             <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-brand text-brand-foreground text-[11px] font-bold flex items-center justify-center tabular-nums" aria-label={`${chat.unread} não lidas`}>
                                 {chat.unread! > 99 ? "99+" : chat.unread}

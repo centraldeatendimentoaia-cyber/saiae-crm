@@ -12,15 +12,7 @@ import { getChatsStatus, markChatRead } from "@/app/dashboard/chat/actions";
 import { useSocket } from "./socket-context";
 import { jidDoTelefone } from "@/lib/telefone-br";
 import { ChatContact, ChatListProps, PAGE_SIZE, ChatRow, SkeletonRow } from "./chat-list-parts";
-
-/** Mensagem recebida pelo socket (evento de novas mensagens). */
-interface IncomingMessage {
-    remoteJid: string;
-    fromMe: boolean;
-    content: string | null;
-    timestamp: string;
-    type: string;
-}
+import { aplicarMensagemNaConversa, contagemDaLista, type MensagemSocket } from "./chat-list-formatos";
 
 export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps) {
     const [chats, setChats] = useState<ChatContact[]>([]);
@@ -41,6 +33,8 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
     const fetchingRef = useRef(false);
     const recarregarRef = useRef<(() => void) | null>(null);
     const recarregarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // keyId das mensagens que o socket já trouxe: edição e anti-apagar reemitem a mesma linha, que não é mensagem nova.
+    const vistasRef = useRef<Set<string>>(new Set());
     const selectedJidRef = useRef<string | undefined>(selectedJid);
     selectedJidRef.current = selectedJid;
 
@@ -102,24 +96,24 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
         const onConnect = () => joinSession(sessionId);
         if (socket.connected) joinSession(sessionId);
         socket.on("connect", onConnect);
-        const handler = async (newMessages: IncomingMessage[]) => {
+        const handler = async (newMessages: MensagemSocket[]) => {
             const donoDe = (c: ChatContact, jid: string) => c.jid === jid || !!c.jids?.includes(jid);
             // Mensagem de uma conversa que ainda não está na lista: recarrega (fora do updater, que o React pode repetir).
             const needsReload = newMessages.some(m => !chatsRef.current.some(c => donoDe(c, m.remoteJid)));
+            // "Já vista" é decidido antes do updater (o React pode repetir o updater) e registrado depois dele.
+            const vistas = newMessages.map(m => !!m.keyId && vistasRef.current.has(m.keyId));
+            newMessages.forEach(m => { if (m.keyId) vistasRef.current.add(m.keyId); });
+            if (vistasRef.current.size > 2000) vistasRef.current = new Set([...vistasRef.current].slice(-1000));
             setChats(prev => {
                 const updated = [...prev];
-                newMessages.forEach(msg => {
+                newMessages.forEach((msg, i) => {
                     const jid = msg.remoteJid;
                     const idx = updated.findIndex(c => donoDe(c, jid));
                     if (idx !== -1) {
                         const isOpen = !!selectedJidRef.current && donoDe(updated[idx], selectedJidRef.current);
-                        const isIncoming = !msg.fromMe;
-                        updated[idx] = {
-                            ...updated[idx],
-                            unread: isIncoming && !isOpen ? (updated[idx].unread || 0) + 1 : (isOpen ? 0 : updated[idx].unread),
-                            lastMessage: { content: msg.content, timestamp: msg.timestamp, type: msg.type }
-                        };
-                        if (isIncoming && isOpen) markChatRead(sessionId, jid).catch(() => {});
+                        const jaVista = vistas[i];
+                        updated[idx] = aplicarMensagemNaConversa(updated[idx], msg, isOpen, jaVista);
+                        if (!msg.fromMe && isOpen && !jaVista) markChatRead(sessionId, jid).catch(() => {});
                     }
                 });
                 updated.sort((a, b) => {
@@ -203,7 +197,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
                     <h3 className="font-semibold text-base text-foreground">
                         
                         Conversas
-                        {chats.length > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({chats.length})</span>}
+                        {chats.length > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({contagemDaLista(chats.length, hasMore)})</span>}
                     </h3>
                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg"
                         onClick={() => setIsNewChatOpen(!isNewChatOpen)}>

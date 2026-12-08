@@ -46,6 +46,7 @@ Branding attributes and client interface pagination settings.
 | `LOGO_URL` | string | — | Custom image URL for your brand logo (leave empty to use default asset). |
 | `FAVICON_URL` | string | — | Custom image URL for the browser tab favicon (leave empty to use default asset). |
 | `NEXT_PUBLIC_CHAT_PAGE_SIZE` | number | `50` | Default number of conversations loaded per page in the chat window. |
+| `UNREAD_BASELINE` | ISO date | `2026-10-06T00:00:00Z` | Unread marker: messages received before this date count as read in the conversation list. Raise it to clear old unread badges. |
 | `NEXT_PUBLIC_ALLOW_INDEXING` | boolean | `false` | Set to `true` to allow search engines to crawl public paths (useful for landing pages). |
 
 ---
