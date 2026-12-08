@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatContact } from "./chat-list-parts";
-import { aplicarMensagemNaConversa, contagemDaLista, previaDaMensagem, rotuloDeHora, type MensagemSocket } from "./chat-list-formatos";
+import { aplicarFiltroNaoLidas, aplicarMensagemNaConversa, contagemDaLista, filtroDoServidor, previaDaMensagem, rotuloDeHora, type MensagemSocket } from "./chat-list-formatos";
 
 const ult = (type: string, content: string | null) => ({ type, content, timestamp: "2026-12-08T10:00:00.000Z" });
 
@@ -58,8 +58,10 @@ describe("aplicarMensagemNaConversa", () => {
     it("com a conversa aberta zera as não lidas", () => {
         expect(aplicarMensagemNaConversa(base, msg({}), true, false).unread).toBe(0);
     });
-    it("mensagem enviada por nós não soma não lida", () => {
-        expect(aplicarMensagemNaConversa(base, msg({ fromMe: true }), false, false).unread).toBe(2);
+    it("mensagem enviada por nós (celular, painel ou IA) zera as não lidas", () => {
+        const r = aplicarMensagemNaConversa(base, msg({ fromMe: true }), false, false);
+        expect(r.unread).toBe(0);
+        expect(r.lastMessage?.content).toBe("nova");
     });
     it("reemissão de mensagem antiga (anti-apagar) não troca a última nem soma não lida", () => {
         const r = aplicarMensagemNaConversa(base, msg({ timestamp: "2026-12-01T09:00:00.000Z", content: "velha" }), false, true);
@@ -82,5 +84,21 @@ describe("contagemDaLista", () => {
         expect(contagemDaLista(50, true)).toBe("50+");
         expect(contagemDaLista(37, false)).toBe("37");
         expect(contagemDaLista(0, false)).toBe("");
+    });
+});
+
+describe("filtros da lista", () => {
+    const a = { ...base, jid: "a@s.whatsapp.net", unread: 3 };
+    const b = { ...base, jid: "b@s.whatsapp.net", unread: 0 };
+    it("'Não lidas' mantém só quem tem contador; os outros filtros não mexem na lista", () => {
+        expect(aplicarFiltroNaoLidas([a, b], "nao_lidas")).toEqual([a]);
+        expect(aplicarFiltroNaoLidas([a, b], "todas")).toEqual([a, b]);
+        expect(aplicarFiltroNaoLidas([a, b], "grupos")).toEqual([a, b]);
+    });
+    it("só clientes e grupos vão ao servidor; 'Não lidas' busca tudo", () => {
+        expect(filtroDoServidor("clientes")).toBe("clientes");
+        expect(filtroDoServidor("grupos")).toBe("grupos");
+        expect(filtroDoServidor("nao_lidas")).toBe("todas");
+        expect(filtroDoServidor("todas")).toBe("todas");
     });
 });

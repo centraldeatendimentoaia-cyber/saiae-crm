@@ -63,7 +63,8 @@ const instante = (iso: string | undefined) => (iso ? new Date(iso).getTime() : 0
 /**
  * Aplica uma mensagem do socket a uma conversa da lista.
  *
- * - Mensagem nova: vira a última, e soma não lida se for recebida e a conversa não estiver aberta.
+ * - Mensagem nova: vira a última. Recebida e conversa fechada: soma não lida. Enviada por nós (celular, painel, IA):
+ *   zera, porque o cliente já foi atendido (mesma regra do servidor em `contarNaoLidas`).
  * - Reenvio de mensagem já vista (edição ou anti-apagar reemitem a linha): só atualiza o texto se for a última;
  *   não reordena e não soma não lida.
  * - Mensagem mais antiga que a última da lista (reemissão de mensagem velha): ignorada.
@@ -80,7 +81,7 @@ export function aplicarMensagemNaConversa(chat: ChatContact, msg: MensagemSocket
     const recebida = !msg.fromMe;
     return {
         ...chat,
-        unread: recebida && !conversaAberta ? (chat.unread || 0) + 1 : conversaAberta ? 0 : chat.unread,
+        unread: recebida && !conversaAberta ? (chat.unread || 0) + 1 : 0,
         lastMessage: { content: msg.content, timestamp: msg.timestamp, type: msg.type },
     };
 }
@@ -89,4 +90,23 @@ export function aplicarMensagemNaConversa(chat: ChatContact, msg: MensagemSocket
 export function contagemDaLista(carregadas: number, haMais: boolean): string {
     if (carregadas === 0) return "";
     return haMais ? `${carregadas}+` : String(carregadas);
+}
+
+/** Recorte da lista na tela. "Não lidas" é filtrado sobre o que já foi carregado; os outros vão para o servidor. */
+export type FiltroDaLista = "todas" | "nao_lidas" | "clientes" | "grupos";
+
+export const FILTROS_DA_LISTA: { valor: FiltroDaLista; rotulo: string }[] = [
+    { valor: "todas", rotulo: "Todas" },
+    { valor: "nao_lidas", rotulo: "Não lidas" },
+    { valor: "clientes", rotulo: "Clientes" },
+    { valor: "grupos", rotulo: "Grupos" },
+];
+
+/** Filtro enviado ao servidor: "Não lidas" busca tudo e filtra na tela. */
+export function filtroDoServidor(f: FiltroDaLista): "todas" | "clientes" | "grupos" {
+    return f === "clientes" || f === "grupos" ? f : "todas";
+}
+
+export function aplicarFiltroNaoLidas(chats: ChatContact[], f: FiltroDaLista): ChatContact[] {
+    return f === "nao_lidas" ? chats.filter((c) => (c.unread ?? 0) > 0) : chats;
 }

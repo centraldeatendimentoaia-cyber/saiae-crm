@@ -123,6 +123,17 @@ model ConversaMensagem {
   `UNREAD_BASELINE` foi só documentado (`.env.example`, `ENVIRONMENT_VARIABLES.md`); **o valor padrão não mudou**,
   porque subir a data zera de uma vez os contadores antigos e isso é decisão do dono.
 
+- **Fase B feita (sem commit de banco real):** correções 2, 4, 6 e 8.
+  - Não lidas por conversa em `contarNaoLidas` (`chat-lista.ts`): só contam as recebidas depois da última leitura no
+    painel **e** da última mensagem que enviamos (celular, painel, IA ou automação). Mensagem enviada pelo socket zera o
+    contador na tela, igual ao servidor. Efeito colateral aceito: a resposta da IA também encerra o aviso.
+  - Consulta da lista escolhe a linha por `MAX(id)` e busca texto e tipo da mesma linha (`combinarUltimas`).
+  - Lista recarrega ao reconectar o socket e ao voltar à aba depois de 30 s.
+  - Filtros Todas, Não lidas, Clientes e Grupos. Clientes e Grupos rodam no servidor; **"Não lidas" filtra só o que já
+    foi carregado** (há botão "Carregar mais"). `@broadcast` e `@newsletter` saíram da lista em todos os filtros.
+  - **Não testado contra MySQL real:** a consulta SQL nova (`ultimasPorJid`) e as consultas de não lidas só têm teste
+    nas partes puras. Conferir a lista com dados reais antes de publicar.
+
 ## Ordem sugerida
 
 Prioridade do dono: entregar resultado (cliente agendado/fechado) trabalhando no CRM, com etiquetas que mostram sozinhas

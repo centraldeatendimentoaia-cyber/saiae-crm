@@ -2,12 +2,15 @@ import { errorMessage } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { normalizeJid, agruparJidsEquivalentes } from "@/lib/jid-utils";
-import { juntarConversas, type LinhaConversa } from "@/modules/whatsapp/chat-lista";
+import { combinarUltimas, contarNaoLidas, juntarConversas, type LinhaConversa } from "@/modules/whatsapp/chat-lista";
 import { waManager } from "@/modules/whatsapp/manager";
 import { onMessageSent } from "@/lib/webhook";
 import Sticker from "wa-sticker-formatter";
 import { Prisma } from "@prisma/client";
 import type { AnyMessageContent, MiscMessageGenerationOptions, WAMessage } from "@whiskeysockets/baileys";
+
+/** Recorte da lista: tudo, só clientes (sem grupos) ou só grupos. "Não lidas" é filtrado na tela. */
+export type FiltroConversas = "todas" | "clientes" | "grupos";
 
 /** Uma conversa da lista de chats, com a última mensagem. */
 export interface ChatListItem {
@@ -57,21 +60,29 @@ export class ChatService {
     /** Última mensagem de cada JID (um registro por JID), da mais recente para a mais antiga. */
     private static async ultimasPorJid(
         dbSessionId: string,
-        opcoes: { jids?: string[]; busca?: string; antes?: string; limite: number }
+        opcoes: { jids?: string[]; busca?: string; antes?: string; limite: number; filtro?: FiltroConversas }
     ): Promise<LinhaConversa[]> {
-        const { jids, busca, antes, limite } = opcoes;
+        const { jids, busca, antes, limite, filtro } = opcoes;
         // Na busca, vale quem casa por contato (jids) ou quem só tem mensagens com o texto no JID (ex.: telefone sem contato).
         const porJids = jids?.length ? Prisma.sql`remoteJid IN (${Prisma.join(jids)})` : null;
         const porTexto = busca ? Prisma.sql`remoteJid LIKE ${`%${busca}%`}` : null;
-        const filtroJids = porJids && porTexto ? Prisma.sql`AND (${porJids} OR ${porTexto})`
+        const filtroBusca = porJids && porTexto ? Prisma.sql`AND (${porJids} OR ${porTexto})`
             : porJids ? Prisma.sql`AND ${porJids}`
             : porTexto ? Prisma.sql`AND ${porTexto}`
             : Prisma.empty;
+        // Avisos (@broadcast) e canais (@newsletter) não são conversas de cliente: ficam fora de qualquer filtro.
+        const semAvisos = Prisma.sql`AND remoteJid NOT LIKE '%@broadcast' AND remoteJid NOT LIKE '%@newsletter'`;
+        const porTipo = filtro === "grupos" ? Prisma.sql`AND remoteJid LIKE '%@g.us'`
+            : filtro === "clientes" ? Prisma.sql`AND remoteJid NOT LIKE '%@g.us'`
+            : Prisma.empty;
+        const filtroJids = Prisma.sql`${filtroBusca} ${semAvisos} ${porTipo}`;
         const filtroAntes = antes ? Prisma.sql`AND m1.timestamp < ${new Date(antes)}` : Prisma.empty;
         // GROUP BY (remoteJid, timestamp): o WhatsApp grava a hora em segundos, e duas mensagens no mesmo segundo
         // (ex.: a IA manda uma em seguida da outra) duplicavam a linha e gastavam vagas do LIMIT.
-        return prisma.$queryRaw<LinhaConversa[]>(Prisma.sql`
-            SELECT m1.remoteJid AS remoteJid, MAX(m1.content) AS content, m1.timestamp AS timestamp, MAX(m1.type) AS type
+        // MAX(id) escolhe UMA linha por (JID, instante), com o mesmo desempate de getMessages (cuid cresce com o tempo);
+        // texto e tipo vêm dessa mesma linha no segundo passo, em vez de MAX(content) e MAX(type) independentes.
+        const grupos = await prisma.$queryRaw<{ remoteJid: string; timestamp: Date; id: string }[]>(Prisma.sql`
+            SELECT m1.remoteJid AS remoteJid, m1.timestamp AS timestamp, MAX(m1.id) AS id
             FROM \`Message\` m1
             INNER JOIN (
                 SELECT remoteJid, MAX(timestamp) AS max_ts
@@ -84,6 +95,12 @@ export class ChatService {
             ORDER BY m1.timestamp DESC
             LIMIT ${limite}
         `);
+        if (grupos.length === 0) return [];
+        const mensagens = await prisma.message.findMany({
+            where: { id: { in: grupos.map((g) => g.id) } },
+            select: { id: true, content: true, type: true },
+        });
+        return combinarUltimas(grupos, mensagens);
     }
 
     /** JIDs que casam com o texto da busca (nome, apelido, telefone ou assunto do grupo), com os equivalentes. */
@@ -118,14 +135,14 @@ export class ChatService {
      * Uma página da lista de conversas. Telefone e LID da mesma pessoa viram UMA conversa.
      * `proximoCursor` vem da última linha bruta da página, para a paginação não pular conversas ao juntar.
      */
-    static async getChatsPage(dbSessionId: string, limit = 50, before?: string, search?: string) {
+    static async getChatsPage(dbSessionId: string, limit = 50, before?: string, search?: string, filtro?: FiltroConversas) {
         const vazia = { chats: [] as ChatListItem[], hasMore: false, proximoCursor: null as string | null };
         const busca = search?.trim();
         const jidsBusca = busca ? await ChatService.jidsDaBusca(dbSessionId, busca) : undefined;
         const soNumero = busca?.replace(/[\s+()-]/g, "") ?? "";
         const termoJid = busca ? (/^\d+$/.test(soNumero) ? soNumero : busca) : undefined;
 
-        const pagina = await ChatService.ultimasPorJid(dbSessionId, { jids: jidsBusca, busca: termoJid, antes: before, limite: limit });
+        const pagina = await ChatService.ultimasPorJid(dbSessionId, { jids: jidsBusca, busca: termoJid, antes: before, limite: limit, filtro });
         if (pagina.length === 0) return vazia;
         const hasMore = pagina.length >= limit;
         const proximoCursor = pagina[pagina.length - 1].timestamp.toISOString();
@@ -151,24 +168,32 @@ export class ChatService {
             })
         ]);
 
-        // Não lidas: mensagens recebidas depois da última leitura registrada no painel.
-        // Sem registro, vale o marco inicial (mensagens antigas contam como lidas).
+        // Não lidas: mensagens recebidas depois da última leitura no painel E da última mensagem que enviamos
+        // (responder pelo celular também encerra o aviso). Sem registro, vale o marco inicial.
         const baseline = new Date(process.env.UNREAD_BASELINE || "2026-10-06T00:00:00Z");
-        const reads = await prisma.chatRead.findMany({
-            where: { sessionId: dbSessionId, jid: { in: todosJids } },
-            select: { jid: true, lastReadAt: true }
-        });
-        const readMap = new Map(reads.map(r => [r.jid, r.lastReadAt]));
-        const unreadRows = await prisma.message.groupBy({
-            by: ["remoteJid", "timestamp"],
-            where: { sessionId: dbSessionId, fromMe: false, remoteJid: { in: todosJids }, timestamp: { gt: baseline } },
-            _count: { _all: true }
-        });
-        const unreadMap = new Map<string, number>();
-        for (const row of unreadRows) {
-            const since = readMap.get(row.remoteJid) || baseline;
-            if (row.timestamp > since) unreadMap.set(row.remoteJid, (unreadMap.get(row.remoteJid) || 0) + row._count._all);
-        }
+        const [reads, enviadas, unreadRows] = await Promise.all([
+            prisma.chatRead.findMany({
+                where: { sessionId: dbSessionId, jid: { in: todosJids } },
+                select: { jid: true, lastReadAt: true }
+            }),
+            prisma.message.groupBy({
+                by: ["remoteJid"],
+                where: { sessionId: dbSessionId, fromMe: true, remoteJid: { in: todosJids }, timestamp: { gt: baseline } },
+                _max: { timestamp: true }
+            }),
+            prisma.message.groupBy({
+                by: ["remoteJid", "timestamp"],
+                where: { sessionId: dbSessionId, fromMe: false, remoteJid: { in: todosJids }, timestamp: { gt: baseline } },
+                _count: { _all: true }
+            }),
+        ]);
+        const unreadMap = contarNaoLidas(
+            conversas,
+            unreadRows.map((r) => ({ remoteJid: r.remoteJid, timestamp: r.timestamp, quantidade: r._count._all })),
+            new Map(reads.map((r) => [r.jid, r.lastReadAt])),
+            new Map(enviadas.flatMap((e) => (e._max.timestamp ? [[e.remoteJid, e._max.timestamp] as [string, Date]] : []))),
+            baseline,
+        );
 
         const infoMap = new Map<string, { name: string | null; notify: string | null; profilePic: string | null }>();
         infoContatos.forEach(c => infoMap.set(c.jid, { name: c.name, notify: c.notify, profilePic: c.profilePic }));
@@ -184,7 +209,7 @@ export class ChatService {
                 name: primeiro("name"),
                 notify: primeiro("notify"),
                 profilePic: primeiro("profilePic"),
-                unread: c.jids.reduce((s, j) => s + (unreadMap.get(j) || 0), 0),
+                unread: unreadMap.get(c.jid) ?? 0,
                 lastMessage: { content: c.ultima.content, timestamp: c.ultima.timestamp.toISOString(), type: c.ultima.type }
             };
         });

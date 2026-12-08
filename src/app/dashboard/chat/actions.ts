@@ -3,7 +3,7 @@
 import { errorMessage } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
-import { ChatService } from "@/modules/whatsapp/chat.service";
+import { ChatService, type FiltroConversas } from "@/modules/whatsapp/chat.service";
 import { registrarRespostaDaEquipe } from "@/modules/agente-salao/assumir";
 import { getAuthenticatedUserForAction } from "@/lib/server-action-auth";
 import { canAccessSession } from "@/lib/api-auth";
@@ -16,7 +16,8 @@ export async function getChatsStatus(
     sessionId: string,
     limit = CHAT_PAGE_SIZE,
     before?: string,
-    search?: string
+    search?: string,
+    filtro: FiltroConversas = "todas"
 ) {
     const user = await getAuthenticatedUserForAction();
     if (!user) throw new Error("Não autorizado");
@@ -31,7 +32,9 @@ export async function getChatsStatus(
 
     if (!session) throw new Error("Sessão não encontrada");
 
-    return await ChatService.getChatsPage(session.id, limit, before, search);
+    // Valor vindo do cliente: qualquer coisa fora da lista vira "todas".
+    const filtroValido: FiltroConversas = filtro === "clientes" || filtro === "grupos" ? filtro : "todas";
+    return await ChatService.getChatsPage(session.id, limit, before, search, filtroValido);
 }
 
 // Fetch messages for a specific chat with cursor pagination

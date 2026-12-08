@@ -12,7 +12,7 @@ import { getChatsStatus, markChatRead } from "@/app/dashboard/chat/actions";
 import { useSocket } from "./socket-context";
 import { jidDoTelefone } from "@/lib/telefone-br";
 import { ChatContact, ChatListProps, PAGE_SIZE, ChatRow, SkeletonRow } from "./chat-list-parts";
-import { aplicarMensagemNaConversa, contagemDaLista, type MensagemSocket } from "./chat-list-formatos";
+import { aplicarFiltroNaoLidas, aplicarMensagemNaConversa, contagemDaLista, FILTROS_DA_LISTA, filtroDoServidor, type FiltroDaLista, type MensagemSocket } from "./chat-list-formatos";
 
 export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps) {
     const [chats, setChats] = useState<ChatContact[]>([]);
@@ -22,6 +22,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
     const [isNewChatOpen, setIsNewChatOpen] = useState(false);
     const [newChatNumber, setNewChatNumber] = useState("");
     const [hasMore, setHasMore] = useState(true);
+    const [filtro, setFiltro] = useState<FiltroDaLista>("todas");
     // Label dots per JID — {colorHex}[]
     const [chatLabelMap, setChatLabelMap] = useState<Map<string, {colorHex: string}[]>>(new Map());
 
@@ -50,7 +51,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
         fetchingRef.current = true;
         try {
             if (!cursor) setLoading(true);
-            const pagina = await getChatsStatus(sessionId, PAGE_SIZE, cursor || undefined, searchQuery || undefined);
+            const pagina = await getChatsStatus(sessionId, PAGE_SIZE, cursor || undefined, searchQuery || undefined, filtroDoServidor(filtro));
             const rawChats: ChatContact[] = pagina.chats;
             cursorRef.current = pagina.proximoCursor ?? undefined;
             
@@ -77,7 +78,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
             setLoading(false);
             fetchingRef.current = false;
         }
-    }, [sessionId, searchQuery]);
+    }, [sessionId, searchQuery, filtro]);
 
     useEffect(() => { setChats([]); setHasMore(true); cursorRef.current = undefined; fetchChats(); }, [fetchChats]);
 
@@ -93,9 +94,24 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
     useEffect(() => {
         const socket = getSocket();
         if (!socket) return;
-        const onConnect = () => joinSession(sessionId);
+        // A primeira conexão já tem a lista recém-carregada. Reconexões (queda de rede, notebook suspenso) podem ter perdido
+        // mensagens, e o socket não reenvia o que passou: refaz a primeira página.
+        let jaConectou = socket.connected;
+        const onConnect = () => {
+            joinSession(sessionId);
+            if (jaConectou) recarregarRef.current?.();
+            jaConectou = true;
+        };
         if (socket.connected) joinSession(sessionId);
         socket.on("connect", onConnect);
+        // Aba em segundo plano por mais de 30 s: ao voltar, a lista pode estar velha.
+        let ocultoDesde: number | null = null;
+        const onVisibilidade = () => {
+            if (document.visibilityState === "hidden") { ocultoDesde = Date.now(); return; }
+            if (ocultoDesde && Date.now() - ocultoDesde > 30_000) recarregarRef.current?.();
+            ocultoDesde = null;
+        };
+        document.addEventListener("visibilitychange", onVisibilidade);
         const handler = async (newMessages: MensagemSocket[]) => {
             const donoDe = (c: ChatContact, jid: string) => c.jid === jid || !!c.jids?.includes(jid);
             // Mensagem de uma conversa que ainda não está na lista: recarrega (fora do updater, que o React pode repetir).
@@ -126,7 +142,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
             if (needsReload) recarregarRef.current?.();
         };
         socket.on("message.update", handler);
-        return () => { socket.off("connect", onConnect); socket.off("message.update", handler); };
+        return () => { socket.off("connect", onConnect); socket.off("message.update", handler); document.removeEventListener("visibilitychange", onVisibilidade); };
     }, [sessionId, getSocket, joinSession, fetchChats]);
 
     // Fetch label assignments for all chats
@@ -160,7 +176,7 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
     };
 
     // A busca roda no banco (acha conversas antigas, fora da primeira página); a lista já vem filtrada.
-    const filteredChats = chats;
+    const filteredChats = aplicarFiltroNaoLidas(chats, filtro);
 
     const handleEndReached = useCallback(() => {
         if (hasMore && !loading && cursorRef.current) fetchChats(cursorRef.current, true);
@@ -212,6 +228,16 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
                         className="h-8 pl-8 text-sm bg-muted/50 border-0 rounded-lg focus-visible:ring-1" />
                 </div>
 
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Filtrar conversas">
+                    {FILTROS_DA_LISTA.map((f) => (
+                        <button key={f.valor} type="button" role="tab" aria-selected={filtro === f.valor}
+                            onClick={() => setFiltro(f.valor)}
+                            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${filtro === f.valor ? "bg-brand text-brand-foreground" : "bg-muted/60 text-muted-foreground hover:bg-muted"}`}>
+                            {f.rotulo}
+                        </button>
+                    ))}
+                </div>
+
                 {isNewChatOpen && (
                     <div className="p-2.5 bg-muted/30 rounded-lg space-y-2 border border-border/40">
                         <Label className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Número de telefone</Label>
@@ -233,7 +259,15 @@ export function ChatList({ sessionId, onSelectChat, selectedJid }: ChatListProps
                         <div className="h-12 w-12 rounded-full bg-muted/50 flex items-center justify-center mb-3">
                             <MessageCircle className="h-6 w-6 text-muted-foreground/50" />
                         </div>
-                        <p className="text-sm text-muted-foreground">{searchQuery ? "Nenhuma conversa corresponde à busca" : "Nenhuma conversa ainda"}</p>
+                        <p className="text-sm text-muted-foreground">
+                            {searchQuery ? "Nenhuma conversa corresponde à busca"
+                                : filtro === "nao_lidas" ? (hasMore ? "Nenhuma não lida entre as conversas carregadas" : "Nenhuma conversa não lida")
+                                : filtro === "grupos" ? "Nenhum grupo"
+                                : "Nenhuma conversa ainda"}
+                        </p>
+                        {filtro === "nao_lidas" && hasMore && !loading && (
+                            <Button variant="ghost" size="sm" className="mt-2" onClick={handleEndReached}>Carregar mais</Button>
+                        )}
                     </div>
                 ) : (
                     <Virtuoso style={{ height: "100%" }} data={filteredChats}
