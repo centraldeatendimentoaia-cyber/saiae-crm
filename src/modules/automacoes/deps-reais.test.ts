@@ -57,7 +57,8 @@ describe("depsReais.politicaEnvio (mesmas regras do agendador)", () => {
 });
 
 describe("achado 10: pausa humana da IA Cloud (IaConversa) vale para a automação", () => {
-    const T0 = Date.parse("2026-11-13T12:00:00Z");
+    // Data real: o prazo da execução (7 dias) é contado a partir de T0 e o relógio do teste é Date.now().
+    const T0 = Date.now();
     const def: Definicao = { schemaVersion: 1, start: "a", nodes: { a: { type: "texto", text: "oi", next: "f" }, f: { type: "fim" } } };
     const ate = new Date(Date.now() + 3_600_000);
     const roda = async (sessionId: string) => {
