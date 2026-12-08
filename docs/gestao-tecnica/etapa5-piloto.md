@@ -56,9 +56,9 @@ Valide também, na mesma versão: envio da comanda, lembrete da agenda do salão
 
 | Indicador | Fonte |
 |---|---|
-| Mensagens recebidas e enviadas, por origem (IA, CRM, pessoa) | CRM: *Métricas* |
+| Mensagens recebidas e respostas por origem (IA, pessoa, outras) | CRM: *Métricas* |
 | Tempo até a primeira resposta e demandas sem retorno | CRM: *Métricas* |
-| Encaminhamentos para pessoa | CRM: *Métricas* |
+| Encaminhamentos para pessoa | Manual: contar os avisos no grupo ou e-mail. O CRM não data o encaminhamento e o campo da API de métricas fica sempre em zero |
 | Pedidos de horário | Manual: contar os avisos no grupo ou e-mail |
 | Falhas de conexão | CRM: notificações "WhatsApp desconectado" |
 | Tokens de IA | Banco: consulta do roteiro |
