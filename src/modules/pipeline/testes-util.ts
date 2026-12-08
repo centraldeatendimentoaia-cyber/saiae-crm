@@ -1,0 +1,99 @@
+import type { EtapaGravada } from "./regras";
+import type { DadosMovimento, DadosNovoNegocio, PipelineStore } from "./servico";
+import type { EtapaDto, FunilDto, NegocioDto } from "./tipos";
+
+/** Armazenamento em memória para testes: filtra por `sessionId` como o de produção, então vaza igual se o serviço errar. */
+export function criarStoreFalso() {
+    let seq = 1;
+    const novoId = (p: string) => `${p}${seq++}`;
+    const dados = {
+        funis: [] as { id: string; sessionId: string; nome: string; padrao: boolean }[],
+        etapas: [] as EtapaDto[],
+        negocios: [] as NegocioDto[],
+        movimentos: [] as { negocioId: string; deEtapaId: string | null; paraEtapaId: string; ator: string }[],
+        conversas: [] as { id: string; sessionId: string }[],
+        acessos: [] as { sessionId: string; usuarioId: string }[],
+        donos: new Map<string, string>(), // sessionId -> userId
+    };
+    const funilCom = (f: { id: string; sessionId: string; nome: string; padrao: boolean }): FunilDto => ({
+        ...f, etapas: dados.etapas.filter((e) => e.pipelineId === f.id).sort((a, b) => a.posicao - b.posicao),
+    });
+
+    const store: PipelineStore = {
+        async listarFunis(sessaoId) { return dados.funis.filter((f) => f.sessionId === sessaoId).map(funilCom); },
+        async obterFunil(sessaoId, id) { const f = dados.funis.find((x) => x.id === id && x.sessionId === sessaoId); return f ? funilCom(f) : null; },
+        async criarFunil(sessaoId, nome, padrao, etapas: EtapaGravada[]) {
+            if (dados.funis.some((f) => f.sessionId === sessaoId && f.nome === nome)) throw Object.assign(new Error("dup"), { code: "P2002" });
+            const f = { id: novoId("f"), sessionId: sessaoId, nome, padrao };
+            dados.funis.push(f);
+            etapas.forEach((e) => dados.etapas.push({ id: novoId("e"), pipelineId: f.id, ...e }));
+            return funilCom(f);
+        },
+        async atualizarFunil(sessaoId, funilId, d) {
+            const f = dados.funis.find((x) => x.id === funilId && x.sessionId === sessaoId);
+            if (!f) return;
+            if (d.nome) {
+                if (dados.funis.some((x) => x.sessionId === sessaoId && x.nome === d.nome && x.id !== funilId)) throw Object.assign(new Error("dup"), { code: "P2002" });
+                f.nome = d.nome;
+            }
+            dados.etapas = dados.etapas.filter((e) => !(e.pipelineId === funilId && d.remover.includes(e.id)));
+            for (const u of d.atualizar) {
+                const e = dados.etapas.find((x) => x.id === u.id && x.pipelineId === funilId);
+                if (e) Object.assign(e, { nome: u.nome, cor: u.cor, fecha: u.fecha, etiquetaId: u.etiquetaId, posicao: u.posicao });
+            }
+            d.criar.forEach((e) => dados.etapas.push({ id: novoId("e"), pipelineId: funilId, ...e }));
+        },
+        async definirPadrao(sessaoId, funilId) { dados.funis.filter((f) => f.sessionId === sessaoId).forEach((f) => { f.padrao = f.id === funilId; }); },
+        async apagarFunil(sessaoId, funilId) {
+            dados.funis = dados.funis.filter((f) => !(f.id === funilId && f.sessionId === sessaoId));
+            dados.etapas = dados.etapas.filter((e) => e.pipelineId !== funilId);
+        },
+        async contarNegociosPorEtapa(sessaoId, funilId) {
+            const m = new Map<string, number>();
+            dados.negocios.filter((n) => n.sessionId === sessaoId && n.pipelineId === funilId).forEach((n) => m.set(n.etapaId, (m.get(n.etapaId) ?? 0) + 1));
+            return m;
+        },
+        async listarNegocios(sessaoId, filtro) {
+            return dados.negocios
+                .filter((n) => n.sessionId === sessaoId
+                    && (!filtro.pipelineId || n.pipelineId === filtro.pipelineId) && (!filtro.etapaId || n.etapaId === filtro.etapaId)
+                    && (!filtro.status || n.status === filtro.status) && (!filtro.responsavelId || n.responsavelId === filtro.responsavelId))
+                .sort((a, b) => a.posicao - b.posicao);
+        },
+        async obterNegocio(sessaoId, id) { return dados.negocios.find((n) => n.id === id && n.sessionId === sessaoId) ?? null; },
+        async idsDaEtapa(sessaoId, etapaId) {
+            return dados.negocios.filter((n) => n.sessionId === sessaoId && n.etapaId === etapaId).sort((a, b) => a.posicao - b.posicao || a.id.localeCompare(b.id)).map((n) => n.id);
+        },
+        async criarNegocio(d: DadosNovoNegocio) {
+            const topo = Math.max(-1, ...dados.negocios.filter((n) => n.etapaId === d.etapaId).map((n) => n.posicao));
+            const agora = new Date("2026-12-08T12:00:00Z");
+            const n: NegocioDto = {
+                id: novoId("n"), sessionId: d.sessionId, pipelineId: d.pipelineId, etapaId: d.etapaId, conversaId: d.conversaId, titulo: d.titulo,
+                valorCentavos: d.valorCentavos, status: "ABERTO", motivoPerda: null, responsavelId: d.responsavelId, previsaoFechamento: d.previsaoFechamento,
+                fechadoEm: null, posicao: topo + 1, origem: d.origem, notas: d.notas, criadoEm: agora, atualizadoEm: agora,
+            };
+            dados.negocios.push(n);
+            dados.movimentos.push({ negocioId: n.id, deEtapaId: null, paraEtapaId: d.etapaId, ator: d.ator });
+            return n;
+        },
+        async editarNegocio(sessaoId, id, d) {
+            const n = dados.negocios.find((x) => x.id === id && x.sessionId === sessaoId)!;
+            Object.assign(n, d);
+            return n;
+        },
+        async gravarMovimento(d: DadosMovimento) {
+            d.ordemDestino.forEach((id, i) => { const n = dados.negocios.find((x) => x.id === id && x.sessionId === d.sessionId); if (n) n.posicao = i; });
+            const n = dados.negocios.find((x) => x.id === d.negocioId && x.sessionId === d.sessionId)!;
+            Object.assign(n, { etapaId: d.paraEtapaId, status: d.status, fechadoEm: d.fechadoEm, motivoPerda: d.motivoPerda });
+            dados.movimentos.push({ negocioId: d.negocioId, deEtapaId: d.deEtapaId, paraEtapaId: d.paraEtapaId, ator: d.ator });
+            return n;
+        },
+        async conversaDaSessao(sessaoId, conversaId) { return dados.conversas.some((c) => c.id === conversaId && c.sessionId === sessaoId); },
+        async negocioAbertoDaConversa(sessaoId, pipelineId, conversaId) {
+            const n = dados.negocios.find((x) => x.sessionId === sessaoId && x.pipelineId === pipelineId && x.conversaId === conversaId && x.status === "ABERTO");
+            return n ? { id: n.id } : null;
+        },
+        async usuarioTemAcesso(sessaoId, usuarioId) { return dados.donos.get(sessaoId) === usuarioId || dados.acessos.some((a) => a.sessionId === sessaoId && a.usuarioId === usuarioId); },
+    };
+    return { store, dados };
+}

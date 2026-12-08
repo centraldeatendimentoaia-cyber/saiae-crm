@@ -1,0 +1,128 @@
+import { prisma } from "@/lib/prisma";
+import type { EtapaGravada } from "./regras";
+import type { DadosMovimento, DadosNovoNegocio, PipelineStore } from "./servico";
+import type { EtapaDto, FunilDto, NegocioDto } from "./tipos";
+
+/**
+ * Armazenamento do pipeline no Prisma. Camada fina: as regras ficam em `servico.ts`.
+ * Toda escrita repete `sessionId` no where, como segunda barreira de isolamento além da checagem do serviço.
+ */
+
+type EtapaRow = { id: string; pipelineId: string; nome: string; posicao: number; cor: string; fecha: "ABERTO" | "GANHO" | "PERDIDO" | null; etiquetaId: string | null };
+type FunilRow = { id: string; sessionId: string; nome: string; padrao: boolean; etapas: EtapaRow[] };
+
+const etapaDto = (e: EtapaRow): EtapaDto => ({ id: e.id, pipelineId: e.pipelineId, nome: e.nome, posicao: e.posicao, cor: e.cor, fecha: e.fecha === "GANHO" || e.fecha === "PERDIDO" ? e.fecha : null, etiquetaId: e.etiquetaId });
+const funilDto = (f: FunilRow): FunilDto => ({ id: f.id, sessionId: f.sessionId, nome: f.nome, padrao: f.padrao, etapas: f.etapas.map(etapaDto) });
+const incluirEtapas = { etapas: { orderBy: { posicao: "asc" as const } } };
+
+const LIMITE_LISTA = 2000;
+
+export const pipelineStore: PipelineStore = {
+    async listarFunis(sessaoId) {
+        const rows = await prisma.pipeline.findMany({ where: { sessionId: sessaoId }, orderBy: [{ padrao: "desc" }, { criadoEm: "asc" }], include: incluirEtapas });
+        return rows.map(funilDto);
+    },
+
+    async obterFunil(sessaoId, funilId) {
+        const row = await prisma.pipeline.findFirst({ where: { id: funilId, sessionId: sessaoId }, include: incluirEtapas });
+        return row ? funilDto(row) : null;
+    },
+
+    async criarFunil(sessaoId, nome, padrao, etapas: EtapaGravada[]) {
+        const row = await prisma.pipeline.create({
+            data: { sessionId: sessaoId, nome, padrao, etapas: { create: etapas.map((e) => ({ nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, posicao: e.posicao })) } },
+            include: incluirEtapas,
+        });
+        return funilDto(row);
+    },
+
+    async atualizarFunil(sessaoId, funilId, dados) {
+        await prisma.$transaction([
+            ...(dados.nome ? [prisma.pipeline.updateMany({ where: { id: funilId, sessionId: sessaoId }, data: { nome: dados.nome } })] : []),
+            prisma.pipelineEtapa.deleteMany({ where: { id: { in: dados.remover }, pipelineId: funilId } }),
+            ...dados.atualizar.map((e) => prisma.pipelineEtapa.updateMany({ where: { id: e.id, pipelineId: funilId }, data: { nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, posicao: e.posicao } })),
+            ...dados.criar.map((e) => prisma.pipelineEtapa.create({ data: { pipelineId: funilId, nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, posicao: e.posicao } })),
+        ]);
+    },
+
+    async definirPadrao(sessaoId, funilId) {
+        await prisma.$transaction([
+            prisma.pipeline.updateMany({ where: { sessionId: sessaoId }, data: { padrao: false } }),
+            prisma.pipeline.updateMany({ where: { id: funilId, sessionId: sessaoId }, data: { padrao: true } }),
+        ]);
+    },
+
+    async apagarFunil(sessaoId, funilId) {
+        await prisma.pipeline.deleteMany({ where: { id: funilId, sessionId: sessaoId } });
+    },
+
+    async contarNegociosPorEtapa(sessaoId, funilId) {
+        const rows = await prisma.negocio.groupBy({ by: ["etapaId"], where: { sessionId: sessaoId, pipelineId: funilId }, _count: { _all: true } });
+        return new Map(rows.map((r) => [r.etapaId, r._count._all]));
+    },
+
+    async listarNegocios(sessaoId, filtro) {
+        return prisma.negocio.findMany({
+            where: { sessionId: sessaoId, ...filtro },
+            orderBy: [{ etapaId: "asc" }, { posicao: "asc" }, { id: "asc" }],
+            take: LIMITE_LISTA,
+        });
+    },
+
+    async obterNegocio(sessaoId, negocioId) {
+        return prisma.negocio.findFirst({ where: { id: negocioId, sessionId: sessaoId } });
+    },
+
+    async idsDaEtapa(sessaoId, etapaId) {
+        const rows = await prisma.negocio.findMany({ where: { sessionId: sessaoId, etapaId }, select: { id: true }, orderBy: [{ posicao: "asc" }, { id: "asc" }] });
+        return rows.map((r) => r.id);
+    },
+
+    async criarNegocio(d: DadosNovoNegocio): Promise<NegocioDto> {
+        const [criado] = await prisma.$transaction(async (tx) => {
+            const topo = await tx.negocio.aggregate({ where: { sessionId: d.sessionId, etapaId: d.etapaId }, _max: { posicao: true } });
+            const negocio = await tx.negocio.create({
+                data: {
+                    sessionId: d.sessionId, pipelineId: d.pipelineId, etapaId: d.etapaId, conversaId: d.conversaId, titulo: d.titulo,
+                    valorCentavos: d.valorCentavos, responsavelId: d.responsavelId, previsaoFechamento: d.previsaoFechamento, notas: d.notas,
+                    origem: d.origem, posicao: (topo._max.posicao ?? -1) + 1,
+                },
+            });
+            await tx.negocioMovimento.create({ data: { negocioId: negocio.id, deEtapaId: null, paraEtapaId: d.etapaId, ator: d.ator } });
+            return [negocio];
+        });
+        return criado;
+    },
+
+    async editarNegocio(sessaoId, negocioId, dados) {
+        return prisma.negocio.update({ where: { id: negocioId, sessionId: sessaoId }, data: dados });
+    },
+
+    async gravarMovimento(d: DadosMovimento): Promise<NegocioDto> {
+        const operacoes = d.ordemDestino.map((id, i) =>
+            id === d.negocioId
+                ? prisma.negocio.update({ where: { id, sessionId: d.sessionId }, data: { posicao: i, etapaId: d.paraEtapaId, status: d.status, fechadoEm: d.fechadoEm, motivoPerda: d.motivoPerda } })
+                : prisma.negocio.updateMany({ where: { id, sessionId: d.sessionId }, data: { posicao: i } }),
+        );
+        const resultados = await prisma.$transaction([
+            ...operacoes,
+            prisma.negocioMovimento.create({ data: { negocioId: d.negocioId, deEtapaId: d.deEtapaId, paraEtapaId: d.paraEtapaId, ator: d.ator } }),
+        ]);
+        return resultados[d.ordemDestino.indexOf(d.negocioId)] as NegocioDto;
+    },
+
+    async conversaDaSessao(sessaoId, conversaId) {
+        return !!(await prisma.conversa.findFirst({ where: { id: conversaId, sessionId: sessaoId }, select: { id: true } }));
+    },
+
+    async negocioAbertoDaConversa(sessaoId, pipelineId, conversaId) {
+        return prisma.negocio.findFirst({ where: { sessionId: sessaoId, pipelineId, conversaId, status: "ABERTO" }, select: { id: true } });
+    },
+
+    async usuarioTemAcesso(sessaoId, usuarioId) {
+        return !!(await prisma.session.findFirst({
+            where: { id: sessaoId, OR: [{ userId: usuarioId }, { sessionAccesses: { some: { userId: usuarioId } } }] },
+            select: { id: true },
+        }));
+    },
+};

@@ -63,6 +63,7 @@ model User {
   usageCounters       UsageCounter[]
   passwordResets      PasswordReset[]
   stripeSubscriptions StripeSubscription[]
+  negocios            Negocio[]
 
   @@index([stripeCustomerId])
   @@index([apiKeyHash])
@@ -90,6 +91,7 @@ model Session {
   botConfig         BotConfig?
   sessionAccesses   SessionAccess[]
   conversas         Conversa[]
+  pipelines         Pipeline[]
 }
 
 model Contact {
@@ -1095,8 +1097,98 @@ model Conversa {
   criadoEm         DateTime @default(now())
   atualizadoEm     DateTime @updatedAt
 
-  session Session? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session  Session?  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  negocios Negocio[]
 
   @@unique([sessionId, chaveExterna])
   @@index([sessionId, ultimaMensagemEm])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pipeline de negócios / kanban (P1, docs/gestao-tecnica/desenho-pipeline.md). Só acréscimo.
+// Um funil por número (sessão). O negócio aponta para a conversa unificada (`Conversa`), para valer também
+// para Instagram e Messenger depois. STAFF só vê os negócios em que é o responsável (regra no servidor).
+// ---------------------------------------------------------------------------------------------
+
+enum StatusNegocio {
+  ABERTO
+  GANHO
+  PERDIDO
+}
+
+model Pipeline {
+  id        String   @id @default(cuid())
+  sessionId String // Session.id (cuid); a sessão é a fronteira de isolamento
+  nome      String
+  padrao    Boolean  @default(false) // o funil aberto por padrão na tela
+  criadoEm  DateTime @default(now())
+
+  session  Session         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  etapas   PipelineEtapa[]
+  negocios Negocio[]
+
+  @@unique([sessionId, nome])
+  @@index([sessionId])
+}
+
+model PipelineEtapa {
+  id         String         @id @default(cuid())
+  pipelineId String
+  nome       String
+  posicao    Int
+  cor        String         @default("#3b82f6")
+  /// Etapa terminal: cair nela fecha o negócio como GANHO ou PERDIDO.
+  fecha      StatusNegocio?
+  /// Etiqueta de estado ligada à etapa (P3). Sem relação Prisma para não alterar `Label`; validada no servidor.
+  etiquetaId String?
+
+  pipeline Pipeline  @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  negocios Negocio[]
+
+  @@index([pipelineId, posicao])
+}
+
+model Negocio {
+  id                 String        @id @default(cuid())
+  sessionId          String // = Pipeline.sessionId, repetido de propósito: filtro e índice sem join
+  pipelineId         String
+  etapaId            String
+  conversaId         String? // SetNull: o negócio sobrevive à conversa
+  titulo             String
+  valorCentavos      Int           @default(0)
+  status             StatusNegocio @default(ABERTO)
+  motivoPerda        String?
+  responsavelId      String? // User.id; STAFF só enxerga os dele
+  previsaoFechamento DateTime?
+  fechadoEm          DateTime?
+  posicao            Int           @default(0) // ordem do card na etapa
+  origem             String        @default("manual") // manual | ia | ia_sugestao | automacao | importacao
+  notas              String?       @db.Text
+  criadoEm           DateTime      @default(now())
+  atualizadoEm       DateTime      @updatedAt
+
+  pipeline    Pipeline           @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  etapa       PipelineEtapa      @relation(fields: [etapaId], references: [id])
+  conversa    Conversa?          @relation(fields: [conversaId], references: [id], onDelete: SetNull)
+  responsavel User?              @relation(fields: [responsavelId], references: [id], onDelete: SetNull)
+  historico   NegocioMovimento[]
+
+  @@index([sessionId, pipelineId, etapaId, posicao])
+  @@index([sessionId, conversaId])
+  @@index([sessionId, status])
+  @@index([sessionId, responsavelId])
+}
+
+/// Cada mudança de etapa/status. Alimenta o funil de conversão e a auditoria ("quem moveu").
+model NegocioMovimento {
+  id          String   @id @default(cuid())
+  negocioId   String
+  deEtapaId   String?
+  paraEtapaId String
+  ator        String // usuario:<id> | ia | automacao:<id> | regra:<nome>
+  criadoEm    DateTime @default(now())
+
+  negocio Negocio @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+
+  @@index([negocioId, criadoEm])
 }

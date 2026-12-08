@@ -233,6 +233,29 @@ podem ficar fora do motor de automações (chamadas direto do `process-message`)
 Orçamentos, faturas e pagamentos (o AgenticCRM tem; aqui a venda continua vindo da comanda/agenda), múltiplas moedas,
 campos personalizados do negócio, e qualquer mudança no comportamento da IA sem flag.
 
+## Andamento
+
+- **P1 implementada, desligada (`PIPELINE_ATIVO`):** schema (`Pipeline`, `PipelineEtapa`, `Negocio`, `NegocioMovimento`,
+  `StatusNegocio`), `src/modules/pipeline` (tipos Zod, regras puras, serviço, armazenamento Prisma) e as rotas
+  `/api/pipelines/[sessionId]`, `/api/pipelines/[sessionId]/[id]`, `/api/negocios/[sessionId]`,
+  `/api/negocios/[sessionId]/[id]` e `/api/negocios/[sessionId]/[id]/mover`.
+- Diferenças em relação ao desenho acima, de propósito:
+  - O negócio aponta para `Conversa` (`conversaId`, `SetNull`), **não** para `Contact`, como combinado na fase C.
+  - `responsavelId` tem FK para `User` (`SetNull`).
+  - Etapas padrão: Novo contato, Em conversa, Agendado, Proposta, Ganho, Perdido (Agendado no lugar de Negociação, por
+    causa do uso diário: cliente agendado e fechado).
+  - **Quem vê tudo** é o dono do número e o SUPERADMIN. Qualquer outro com acesso (STAFF, ou um OWNER de outra conta com
+    acesso compartilhado) só vê e mexe nos negócios em que é o responsável. Negócio de outra pessoa responde 404, igual a
+    um que não existe. Quem não vê tudo não cria nem edita funil e não troca o responsável.
+  - "Um negócio aberto por conversa e funil" é checado antes de gravar. Não há índice único no banco (o MySQL não tem
+    índice parcial), então duas requisições simultâneas ainda podem criar dois; baixo risco, a corrigir se aparecer.
+  - Mover só dentro do mesmo funil; a ordem dos cards é regravada na coluna de destino a cada movimento.
+  - Todo movimento grava `NegocioMovimento` com o autor (`usuario:<id>`); a criação grava o primeiro registro.
+- **Não coberto por teste contra banco real:** o armazenamento Prisma (`armazenamento.ts`). O serviço e as rotas foram
+  testados com um armazenamento em memória que filtra por sessão como o real; as consultas Prisma repetem `sessionId` em
+  todo `where`, mas isso só se confirma com `db:push` num banco de teste.
+- Ainda **não existe tela** (P2) nem etiquetas automáticas (P3): `etiquetaId` já existe na etapa, sem uso.
+
 ## Decisões do dono
 
 1. **Funil por número**, como proposto.
