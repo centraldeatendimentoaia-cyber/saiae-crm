@@ -9,7 +9,8 @@ import { isOptedOut, isOptInText, isOptOutText } from "@/lib/optout";
 import { LlmAnthropic, descreverErro, type Llm } from "@/modules/ia-atendimento/llm";
 import { MAX_TEXTO } from "@/modules/atendimento-comum/constantes";
 import { CONHECIMENTO_LAVINIA_PADRAO } from "./conhecimento-lavinia";
-import { foiEnviadaPeloCrm, foiRespondidaPorRegra } from "./enviados";
+import { foiEnviadaPeloCrm, foiRespondidaPorRegra, jaRecebida } from "./enviados";
+import { registrarTokensIa } from "./consumo-sessao";
 import { sessaoEhDeBarraca } from "./barraca";
 import { registrarOrigem } from "./origem";
 import { origemDaMensagem } from "@/modules/metricas/anuncio";
@@ -193,18 +194,20 @@ interface Pendente {
 }
 
 const estaLigado = new WeakSet<object>();
-let llmCompartilhado: Llm | null | undefined;
+const llmPorSessao = new Map<string, Llm | null>(); // um por sessão, para atribuir os tokens a cada cliente
 
-function obterLlm(): Llm | null {
-    if (llmCompartilhado !== undefined) return llmCompartilhado;
+function obterLlm(sessionId: string): Llm | null {
+    const existente = llmPorSessao.get(sessionId);
+    if (existente !== undefined) return existente;
+    let llm: Llm | null = null;
     const modelo = (process.env.IA_MODELO_SALAO ?? process.env.IA_MODELO ?? "").trim();
     if (!modelo || !process.env.ANTHROPIC_API_KEY?.trim()) {
         logger.warn(TAG, "IA_MODELO (ou IA_MODELO_SALAO) ou ANTHROPIC_API_KEY ausente: o agente do salão não vai responder");
-        llmCompartilhado = null;
     } else {
-        llmCompartilhado = new LlmAnthropic({ modelo });
+        llm = new LlmAnthropic({ modelo, onUso: (uso) => void registrarTokensIa(sessionId, uso) });
     }
-    return llmCompartilhado;
+    llmPorSessao.set(sessionId, llm);
+    return llm;
 }
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -291,7 +294,7 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
         const cfg = await carregarConfigAgente(sessionId);
         if (!cfg?.ativo) return;
         if (await sessaoEhDeBarraca(sessionId)) return; // número de restaurante do Sai aê: quem responde é o bot de pedidos
-        const llm = over.llm ?? obterLlm();
+        const llm = over.llm ?? obterLlm(sessionId);
         if (!llm) return;
         // resposta automática por palavra-chave já respondeu todo o lote: a IA não responde de novo
         // shortcut: só pula quando TODAS as mensagens do lote foram respondidas pela regra; lote misto a IA responde inteiro
@@ -494,6 +497,7 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
                 // ---- mensagem recebida
                 if (type !== "notify") continue;
                 if (Date.now() - criadaEm.getTime() > IDADE_MAX_MS) continue;
+                if (msg.key.id && jaRecebida(`${sessionId}|${jid}|${msg.key.id}`)) continue;
                 const cfg = await carregarConfigAgente(sessionId);
                 if (!cfg?.ativo) continue;
                 if (await sessaoEhDeBarraca(sessionId)) continue;

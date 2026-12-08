@@ -306,3 +306,17 @@ describe("pessoa assume pelo painel do CRM", () => {
         expect(conv().estado).toBe("ia");
     });
 });
+
+describe("queda e retorno da sessão", () => {
+    it("a mesma mensagem reentregue depois de reconectar não é respondida de novo", async () => {
+        const antes = montar();
+        const m = antes.msg("quanto é a escova?", { id: "REENTREGUE" });
+        await antes.emitir(m);
+        await esperar(8000);
+        expect(antes.enviados).toHaveLength(1);
+        const depois = montar(); // novo socket, como depois da reconexão
+        await depois.emitir(m);
+        await esperar(8000);
+        expect(depois.enviados).toEqual([]);
+    });
+});

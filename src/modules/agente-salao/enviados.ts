@@ -51,8 +51,20 @@ export function foiRespondidaPorRegra(id: string | null | undefined, agora = Dat
     return true;
 }
 
+/** IDs recebidos já tratados pela IA: depois de reconectar o WhatsApp pode entregar a mesma mensagem outra vez. */
+const recebidas = new Set<string>();
+
+/** true se este ID já passou por aqui (e então não deve ser respondido de novo). */
+export function jaRecebida(chave: string): boolean {
+    if (recebidas.has(chave)) return true;
+    recebidas.add(chave);
+    if (recebidas.size > MAX) recebidas.delete(recebidas.values().next().value!);
+    return false;
+}
+
 /** Só para testes. */
 export function _zerarEnviados(): void {
     ids.clear();
     regraIds.clear();
+    recebidas.clear();
 }

@@ -29,6 +29,7 @@ import { bindPpGuard } from "./store/ppguard";
 import { antispam } from "./antispam";
 import { logger } from "@/lib/logger";
 import { avisarEstadoSessaoEmSegundoPlano } from "@/modules/integracao/comanda/sessao-evento";
+import { alertarQueda, quedaResolvida } from "./alerta-queda";
 
 const MAX_RECONNECT_ATTEMPTS = 8;
 
@@ -235,6 +236,7 @@ export class WhatsAppInstance {
                     } catch (e) { /* ignore */ }
                     logger.success("Instance", `Session ${this.sessionId} credentials deleted.`);
                     avisarEstadoSessaoEmSegundoPlano(this.sessionId, "caiu");
+                    void alertarQueda(this.sessionId, true);
 
                     // Remove from memory manager
                     this.onRemovedFromManager?.();
@@ -303,6 +305,7 @@ export class WhatsAppInstance {
                     // Remove from memory manager
                     this.onRemovedFromManager?.();
                     avisarEstadoSessaoEmSegundoPlano(this.sessionId, "caiu");
+                    void alertarQueda(this.sessionId, false);
                 }
             }
 
@@ -354,6 +357,7 @@ export class WhatsAppInstance {
 
                 logger.success("Instance", `Session ${this.sessionId} connected and synced successfully`);
                 avisarEstadoSessaoEmSegundoPlano(this.sessionId, "conectado");
+                quedaResolvida(this.sessionId);
             }
         } catch (error) {
             if (errorCode(error) === 'P2025') {
