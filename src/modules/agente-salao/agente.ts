@@ -272,17 +272,19 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
         return lista.length >= MAX_RESPOSTAS_HORA;
     };
 
-    const enviar = async (jid: string, texto: string) => {
-        if (over.rapido) {
-            registrarOrigem(sessionId, (await sock.sendMessage(jid, { text: texto }))?.key?.id, "ia");
-            return;
+    /** false = uma pessoa entrou na conversa depois de `desde` (inclusive durante o "digitando..."): nada foi enviado. */
+    const enviar = async (jid: string, texto: string, convId: string, desde: Date): Promise<boolean> => {
+        if (!over.rapido) {
+            try {
+                await sock.sendPresenceUpdate("composing", jid);
+                await dormir(Math.min(6000, 1200 + texto.length * 25));
+                await sock.sendPresenceUpdate("paused", jid);
+            } catch { /* presença é só efeito visual */ }
         }
-        try {
-            await sock.sendPresenceUpdate("composing", jid);
-            await dormir(Math.min(6000, 1200 + texto.length * 25));
-            await sock.sendPresenceUpdate("paused", jid);
-        } catch { /* presença é só efeito visual */ }
+        const atual = await prisma.agenteConversa.findUnique({ where: { id: convId } });
+        if (atual?.ultimaHumanoAt && atual.ultimaHumanoAt >= desde) return false;
         registrarOrigem(sessionId, (await sock.sendMessage(jid, { text: texto }))?.key?.id, "ia");
+        return true;
     };
 
     const processar = async (jid: string, p: Pendente) => {
@@ -335,6 +337,8 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
             }
             if (!avisou) {
                 logger.warn(TAG, "nenhum canal de aviso funcionou (grupo/e-mail): não foi possível avisar a recepção");
+                // não pausa (ninguém foi avisado), mas a etiqueta deixa a conversa visível para a equipe
+                if (cfg.etiquetaAguardando) await aplicarEtiqueta(sock, sessionId, jid, cfg.etiquetaAguardando);
                 return false;
             }
             await prisma.agenteConversa.update({
@@ -349,8 +353,7 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
         if (!treino && !sessaoUsaMotorLegado(sessionId)) {
             // Nunca responder um negócio com a persona e a base de outro: a IA para e a conversa fica com a equipe.
             logger.error(TAG, `IA parada na sessão ${sessionId}: sem treino publicado válido`);
-            const avisou = await chamarRecepcao({ motivo: "duvida", resumo: "Atendente sem treino publicado válido: a IA não respondeu esta conversa." });
-            if (!avisou && cfg.etiquetaAguardando) await aplicarEtiqueta(sock, sessionId, jid, cfg.etiquetaAguardando);
+            await chamarRecepcao({ motivo: "duvida", resumo: "Atendente sem treino publicado válido: a IA não respondeu esta conversa." });
             return;
         }
 
@@ -373,7 +376,7 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
 
             // treino publicado: motor neutro; sem treino (só sessão legada chega aqui): o motor legado abaixo, igual a antes
             const r = treino
-                ? await responderComTreino({ llm, treino, sessionId, jid, historico, textos: p.textos, nomePerfil, agora, atendimentoHumanoAberto: salaoAberto(cfg, agora), etiquetas: cfg.etiquetasInteresse, etiquetaAguardando: cfg.etiquetaAguardando, chamarRecepcao, etiquetar: (e: string) => aplicarEtiqueta(sock, sessionId, jid, e) })
+                ? await responderComTreino({ llm, treino, sessionId, jid, historico, textos: p.textos, nomePerfil, agora, atendimentoHumanoAberto: salaoAberto(cfg, agora), etiquetas: cfg.etiquetasInteresse, chamarRecepcao, etiquetar: (e: string) => aplicarEtiqueta(sock, sessionId, jid, e) })
                 : await responderSalao(
                 { llm, historico, logger },
                 {
@@ -423,7 +426,10 @@ export function bindAgenteSalao(sock: WASocket, sessionId: string, over: OpcoesA
 
         for (const [i, texto] of mensagens.entries()) {
             if (i > 0 && !over.rapido) await dormir(1500 + Math.floor(Math.random() * 1500));
-            await enviar(jid, texto);
+            if (!(await enviar(jid, texto, conv.id, agora))) {
+                logger.info(TAG, "resposta da IA interrompida: uma pessoa assumiu");
+                return; // sem gravar ultimaIaAt: o lembrete não pode contar a partir de uma resposta cortada
+            }
         }
         await prisma.agenteConversa.update({
             where: { id: conv.id },

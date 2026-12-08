@@ -94,8 +94,7 @@ export interface EntradaComTreino {
     agora: Date;
     atendimentoHumanoAberto: boolean;
     etiquetas: readonly string[];
-    etiquetaAguardando: string | null;
-    /** O mesmo chamarRecepcao do legado: aviso ao grupo/e-mail, pausa da IA e etiqueta "Aguardando resposta". */
+    /** O mesmo chamarRecepcao do legado: aviso ao grupo/e-mail, pausa da IA e etiqueta "Aguardando resposta" (também se o aviso falhar). */
     chamarRecepcao: (p: PedidoRecepcao) => Promise<boolean>;
     etiquetar: (etiqueta: string) => Promise<boolean>;
 }
@@ -126,10 +125,5 @@ export async function responderComTreino(a: EntradaComTreino): Promise<{ mensage
             mensagensSemAvancar: 0,
         }
     );
-    if (s.avisoFalhou) {
-        // Como no legado, não pausa (ninguém foi avisado), mas marca a conversa para a equipe ver.
-        logger.warn(TAG, "aviso à equipe falhou: conversa etiquetada para não ficar sem resposta");
-        if (a.etiquetaAguardando) await a.etiquetar(a.etiquetaAguardando);
-    }
     return { mensagens: s.mensagens, chamouRecepcao: s.passouParaPessoa, falhou: s.falhou && !s.passouParaPessoa };
 }

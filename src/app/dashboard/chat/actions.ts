@@ -4,6 +4,7 @@ import { errorMessage } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { ChatService } from "@/modules/whatsapp/chat.service";
+import { registrarRespostaDaEquipe } from "@/modules/agente-salao/assumir";
 import { getAuthenticatedUserForAction } from "@/lib/server-action-auth";
 import { canAccessSession } from "@/lib/api-auth";
 import { executarUmaVez } from "@/lib/executar-uma-vez";
@@ -67,6 +68,13 @@ export async function getChatMessages(
     };
 }
 
+// Quem responde pela tela de conversa é uma pessoa: pausa a IA antes de enviar (se falhar, a mensagem não sai).
+async function pausarIaPelaEquipe(sessionId: string, jid: string, texto: string) {
+    const session = await prisma.session.findUnique({ where: { sessionId }, select: { id: true } });
+    const jids = session ? await ChatService.jidsEquivalentes(session.id, jid) : [jid];
+    await registrarRespostaDaEquipe(sessionId, jids, texto);
+}
+
 // Send a basic text message
 // `clientId` identifica a tentativa de envio: repetir o mesmo clientId (duplo clique, Enter repetido) não envia de novo.
 export async function sendChatMessage(sessionId: string, jid: string, text: string, quotedMessageId?: string, clientId?: string) {
@@ -78,6 +86,7 @@ export async function sendChatMessage(sessionId: string, jid: string, text: stri
 
     const enviar = async () => {
         try {
+            await pausarIaPelaEquipe(sessionId, jid, text);
             const enviada = await ChatService.sendTextMessage(sessionId, jid, { text }, undefined, quotedMessageId);
             return { success: true, keyId: enviada?.key?.id ?? null };
         } catch (error) {
@@ -107,6 +116,7 @@ export async function sendMediaMessage(formData: FormData) {
 
     try {
         const buffer = Buffer.from(await file.arrayBuffer());
+        await pausarIaPelaEquipe(sessionId, jid, caption);
 
         await ChatService.sendMediaMessage(
             sessionId,

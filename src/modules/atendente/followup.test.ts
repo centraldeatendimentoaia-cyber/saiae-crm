@@ -26,16 +26,18 @@ vi.mock("@/lib/prisma", () => ({
     prisma: {
         agenteConfig: { findMany: vi.fn(async () => m.sessoes.map((sessionId) => ({ sessionId }))) },
         agenteConversa: {
+            findUnique: vi.fn(async ({ where }: any) => { const c = m.convs.find((x) => x.id === where.id); return c ? { ...c } : null; }),
             count: vi.fn(async () => m.feitosHoje),
             findMany: vi.fn(async ({ where }: any) => {
                 if (where.OR && m.quebrarTreino) throw new Error("banco");
-                return m.convs.filter((c) => (c.sessionId ?? "s1") === where.sessionId);
+                return m.convs.filter((c) => (c.sessionId ?? "s1") === where.sessionId).map((c) => ({ ...c })); // foto, como no banco
             }),
             updateMany: vi.fn(async ({ where, data }: any) => {
                 const igual = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
                 const c = m.convs.find((x) => x.id === where.id);
                 if (!c || m.perderClaim) return { count: 0 };
                 if ("followUpEnvios" in where && c.followUpEnvios !== where.followUpEnvios) return { count: 0 };
+                if ("ultimaHumanoAt" in where && !igual(c.ultimaHumanoAt, where.ultimaHumanoAt)) return { count: 0 };
                 if ("followUpEm" in where && !igual(c.followUpEm, where.followUpEm)) return { count: 0 };
                 Object.assign(c, data);
                 return { count: 1 };
@@ -213,6 +215,24 @@ describe("rodarFollowUps com treino publicado", () => {
         expect(m.enviados[0].texto).toMatch(/^Oi, Ana! Passando pra ver se você conseguiu decidir/);
         expect(m.convs[0]).toMatchObject({ followUpEnvios: 0, ultimaIaPerguntou: false, followUpEm: expect.any(Date) });
     });
+    for (const [nome, treino, horas] of [["com treino", { followUp: FU }, 24], ["legado", null, 12.5]] as const) {
+        it(`pessoa assume durante a rodada (${nome}): o lembrete seguinte não sai`, async () => {
+            m.treino = treino;
+            const base = { ultimaIaAt: hAntes(horas), ultimaInboundAt: hAntes(horas + 1) };
+            m.convs = [linha("5561900000001", base), linha("5561900000002", base)];
+            const original = sock.sendMessage;
+            sock.sendMessage = async (jid, c) => {
+                Object.assign(m.convs[1], { estado: "humano", pausadaAte: new Date(AGORA.getTime() + 3_600_000), ultimaHumanoAt: AGORA });
+                return original(jid, c);
+            };
+            try {
+                expect(await rodar()).toBe(1);
+            } finally {
+                sock.sendMessage = original;
+            }
+            expect(m.enviados.map((e) => e.jid)).toEqual(["5561900000001@s.whatsapp.net"]);
+        });
+    }
     it("sessão comercial sem treino não recebe o lembrete do salão", async () => {
         m.treino = null;
         m.legado = false;

@@ -44,6 +44,7 @@ import { bindAgenteSalao, limparCacheConfigAgente } from "./agente";
 import { _zerarEnviados, marcarEnviadaPeloCrm } from "./enviados";
 import { limparCacheBarraca } from "./barraca";
 import { MSG_AUDIO } from "./motor";
+import { registrarRespostaDaEquipe } from "./assumir";
 
 const SESSAO = "sessao-salao";
 const GRUPO = "120363000000000000@g.us";
@@ -235,5 +236,73 @@ describe("agente do salão (integração com socket falso)", () => {
         await esperar(8000);
         expect(t.llm.responder).not.toHaveBeenCalled();
         expect([...db.estado.convs.values()][0].ultimaInboundAt).toBeInstanceOf(Date);
+    });
+});
+
+describe("pessoa assume pelo painel do CRM", () => {
+    const LID = "99999@lid";
+    const conv = (jid = CLIENTE) => db.estado.convs.get(`${SESSAO}|${jid}`)!;
+
+    it("cliente, IA, equipe pelo painel e cliente de novo: a IA fica calada; #lavinia devolve", async () => {
+        const t = montar();
+        await t.emitir(t.msg("quanto é a escova?"));
+        await esperar(8000);
+        expect(t.enviados).toHaveLength(1);
+        await registrarRespostaDaEquipe(SESSAO, [CLIENTE], "Oi, aqui é a Bia");
+        expect(conv()).toMatchObject({ estado: "humano", motivoPausa: "pessoa_assumiu", ultimaHumanoAt: expect.any(Date) });
+        await t.emitir(t.msg("e a hidratação?"));
+        await esperar(8000);
+        expect(t.enviados).toHaveLength(1);
+        await registrarRespostaDaEquipe(SESSAO, [CLIENTE], "#lavinia");
+        await t.emitir(t.msg("oi?"));
+        await esperar(8000);
+        expect(t.enviados).toHaveLength(2);
+    });
+
+    it("assumir com a resposta da IA ainda pendente cancela a resposta, só naquela conversa", async () => {
+        const t = montar();
+        await t.emitir(t.msg("oi"));
+        await t.emitir(t.msg("oi", { jid: "5561999990002@s.whatsapp.net" }));
+        await registrarRespostaDaEquipe(SESSAO, [CLIENTE], "deixa comigo");
+        await esperar(8000);
+        expect(t.enviados.map((e) => e.jid)).toEqual(["5561999990002@s.whatsapp.net"]);
+    });
+
+    it("o painel mostra o telefone e a conversa chega por @lid: pausa os dois", async () => {
+        const t = montar();
+        await registrarRespostaDaEquipe(SESSAO, [CLIENTE, LID], "oi");
+        await t.emitir(t.msg("oi", { jid: LID }));
+        await esperar(8000);
+        expect(t.enviados).toEqual([]);
+    });
+
+    it("com a IA desligada não cria estado", async () => {
+        db.estado.config!.ativo = false;
+        await registrarRespostaDaEquipe(SESSAO, [CLIENTE], "oi");
+        expect(db.estado.convs.size).toBe(0);
+    });
+
+    it("pessoa assume entre a primeira e a segunda mensagem da IA: a segunda não sai", async () => {
+        const t = montar(["Temos escova.", "Quer agendar?"].join(String.fromCharCode(10, 10)));
+        vi.mocked(t.sock.sendMessage).mockImplementation((async (jid: string, c: { text: string }) => {
+            t.enviados.push({ jid, texto: c.text });
+            await registrarRespostaDaEquipe(SESSAO, [CLIENTE], "eu assumo");
+            return {};
+        }) as never);
+        await t.emitir(t.msg("quanto é a escova?"));
+        await esperar(8000);
+        expect(t.enviados.map((e) => e.texto)).toEqual(["Temos escova."]);
+        expect(conv().ultimaIaAt).toBeNull(); // não conta como resposta da IA: senão o lembrete sairia depois da pausa
+    });
+
+    it("aviso à recepção falhou: etiqueta a conversa mesmo no atendente antigo", async () => {
+        db.estado.config!.grupoRecepcaoJid = null;
+        db.estado.config!.etiquetaAguardando = "Aguardando resposta";
+        db.prisma.label.findFirst.mockImplementationOnce((async () => ({ id: `${SESSAO}:L1`, name: "Aguardando resposta" })) as never);
+        const t = montar();
+        await t.emitir(t.msg(null, { audio: true }));
+        await esperar(8000);
+        expect(t.sock.addChatLabel).toHaveBeenCalledWith(CLIENTE, "L1");
+        expect(conv().estado).toBe("ia");
     });
 });

@@ -63,6 +63,9 @@ export async function rodarFollowUps(agora: Date = new Date(), posse?: PosseTrav
                 if (restante <= 0 || (posse && !posse.ativa())) break;
                 if (!devidoFollowUp(c, cfg, agora)) continue;
                 if (c.telefone && (await isOptedOut(sessionId, `${c.telefone}@s.whatsapp.net`))) continue;
+                // a rodada espera entre os envios: uma pessoa pode ter assumido depois da consulta acima
+                const atual = await prisma.agenteConversa.findUnique({ where: { id: c.id } });
+                if (!atual || !devidoFollowUp(atual, cfg, agora)) continue;
                 try {
                     await sock.sendMessage(c.jid, { text: textoFollowUp(primeiroNome(c.nomePerfil), c.servico, cfg.followUpTexto) });
                     await prisma.agenteConversa.update({ where: { id: c.id }, data: { followUpEm: new Date(), ultimaIaPerguntou: false } });
@@ -132,7 +135,7 @@ async function rodarComTreino(
         const reservadoEm = new Date();
         const antes = { followUpEm: c.followUpEm, followUpEnvios: c.followUpEnvios };
         const reserva = await prisma.agenteConversa.updateMany({
-            where: { id: c.id, ...antes },
+            where: { id: c.id, ...antes, ultimaHumanoAt: c.ultimaHumanoAt }, // pessoa assumiu durante a rodada: não reserva
             data: { followUpEm: reservadoEm, followUpEnvios: (antes.followUpEm ? antes.followUpEnvios : 0) + 1 },
         });
         if (reserva.count === 0) continue;
