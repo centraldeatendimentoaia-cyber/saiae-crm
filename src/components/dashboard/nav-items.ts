@@ -25,6 +25,7 @@ import {
     BookOpen,
     CreditCard,
     BarChart3,
+    Kanban,
     Target,
     GraduationCap,
     Workflow,
@@ -59,6 +60,7 @@ export const navGroups: NavGroup[] = [
         label: "Mensagens",
         items: [
             { href: "/dashboard/chat", label: "Conversas", icon: MessageSquare },
+            { href: "/dashboard/pipeline", label: "Pipeline", icon: Kanban },
             { href: "/dashboard/broadcast", label: "Disparo", icon: Megaphone },
             { href: "/dashboard/metricas", label: "Métricas de atendimento", icon: BarChart3 },
             { href: "/dashboard/resultados", label: "Resultados e origem", icon: Target },

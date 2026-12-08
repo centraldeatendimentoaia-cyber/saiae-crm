@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { getChatMessages, sendChatMessage, sendMediaMessage } from "@/app/dashboard/chat/actions";
+import { CriarNegocioBotao } from "@/components/pipeline/criar-negocio-botao";
 import { useSocket } from "./socket-context";
 import { Message, ChatWindowProps, ContextMenuState, PAGE_LIMIT, useDateLabel, ContextMenu, MessageRow } from "./chat-window-parts";
 
@@ -314,6 +315,7 @@ export function ChatWindow({ sessionId, jid, name, onBack }: ChatWindowProps) {
                     <h3 className="text-sm font-semibold text-foreground truncate">{displayName}</h3>
                     <p className="text-[10px] text-muted-foreground truncate">{jid}</p>
                 </div>
+                <CriarNegocioBotao sessionId={sessionId} jid={jid} nome={displayName} />
             </div>
 
             {/* Messages */}

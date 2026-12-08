@@ -89,6 +89,13 @@ describe("criar negócio", () => {
         expect(await criarNegocio(ctx("A"), { titulo: "Ana de novo", conversaId: "conv-A1" })).toMatchObject({ ok: false, status: 409 });
         expect((await criarNegocio(ctx("A"), { titulo: "Outra", conversaId: "conv-A2" })).ok).toBe(true);
     });
+    it("cria pelo jid do chat (conversaChave): resolve na própria sessão e recusa chave de outro número ou desconhecida", async () => {
+        f.dados.conversas.push({ id: "conv-A3", sessionId: "A", chave: "5511@s.whatsapp.net" }, { id: "conv-B3", sessionId: "B", chave: "5522@s.whatsapp.net" });
+        const n = dados<NegocioDto>(await criarNegocio(ctx("A"), { titulo: "Pelo chat", conversaChave: "5511@s.whatsapp.net" }));
+        expect(n.conversaId).toBe("conv-A3");
+        expect(await criarNegocio(ctx("A"), { titulo: "X", conversaChave: "5522@s.whatsapp.net" })).toMatchObject({ ok: false, status: 400 });
+        expect(await criarNegocio(ctx("A"), { titulo: "X", conversaChave: "5511@s.whatsapp.net" })).toMatchObject({ ok: false, status: 409 });
+    });
     it("STAFF vira responsável do que cria, mesmo pedindo outro; o dono escolhe quem tem acesso", async () => {
         const dele = dados<NegocioDto>(await criarNegocio(ctx("A", STAFF1), { titulo: "Do staff", responsavelId: "staff2" }));
         expect(dele.responsavelId).toBe("staff1");

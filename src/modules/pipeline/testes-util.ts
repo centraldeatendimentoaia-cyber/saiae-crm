@@ -11,7 +11,7 @@ export function criarStoreFalso() {
         etapas: [] as EtapaDto[],
         negocios: [] as NegocioDto[],
         movimentos: [] as { negocioId: string; deEtapaId: string | null; paraEtapaId: string; ator: string }[],
-        conversas: [] as { id: string; sessionId: string }[],
+        conversas: [] as { id: string; sessionId: string; chave?: string }[],
         acessos: [] as { sessionId: string; usuarioId: string }[],
         donos: new Map<string, string>(), // sessionId -> userId
     };
@@ -89,6 +89,7 @@ export function criarStoreFalso() {
             return n;
         },
         async conversaDaSessao(sessaoId, conversaId) { return dados.conversas.some((c) => c.id === conversaId && c.sessionId === sessaoId); },
+        async conversaPorChave(sessaoId, chave) { return dados.conversas.find((c) => c.sessionId === sessaoId && c.chave === chave)?.id ?? null; },
         async negocioAbertoDaConversa(sessaoId, pipelineId, conversaId) {
             const n = dados.negocios.find((x) => x.sessionId === sessaoId && x.pipelineId === pipelineId && x.conversaId === conversaId && x.status === "ABERTO");
             return n ? { id: n.id } : null;

@@ -62,11 +62,21 @@ export const pipelineStore: PipelineStore = {
     },
 
     async listarNegocios(sessaoId, filtro) {
-        return prisma.negocio.findMany({
+        const negocios = await prisma.negocio.findMany({
             where: { sessionId: sessaoId, ...filtro },
             orderBy: [{ etapaId: "asc" }, { posicao: "asc" }, { id: "asc" }],
             take: LIMITE_LISTA,
         });
+        const ids = [...new Set(negocios.map((n) => n.conversaId).filter((x): x is string => !!x))];
+        if (ids.length === 0) return negocios.map((n) => ({ ...n, contato: null }));
+        const conversas = await prisma.conversa.findMany({ where: { sessionId: sessaoId, id: { in: ids } }, select: { id: true, chaveExterna: true } });
+        const contatos = await prisma.contact.findMany({
+            where: { sessionId: sessaoId, jid: { in: conversas.map((c) => c.chaveExterna) } },
+            select: { jid: true, name: true, notify: true, verifiedName: true },
+        });
+        const nomes = new Map(contatos.map((c) => [c.jid, c.name || c.notify || c.verifiedName || null]));
+        const porId = new Map(conversas.map((c) => [c.id, { chave: c.chaveExterna, nome: nomes.get(c.chaveExterna) ?? null }]));
+        return negocios.map((n) => ({ ...n, contato: n.conversaId ? (porId.get(n.conversaId) ?? null) : null }));
     },
 
     async obterNegocio(sessaoId, negocioId) {
@@ -113,6 +123,10 @@ export const pipelineStore: PipelineStore = {
 
     async conversaDaSessao(sessaoId, conversaId) {
         return !!(await prisma.conversa.findFirst({ where: { id: conversaId, sessionId: sessaoId }, select: { id: true } }));
+    },
+
+    async conversaPorChave(sessaoId, chave) {
+        return (await prisma.conversa.findFirst({ where: { sessionId: sessaoId, chaveExterna: chave }, select: { id: true } }))?.id ?? null;
     },
 
     async negocioAbertoDaConversa(sessaoId, pipelineId, conversaId) {

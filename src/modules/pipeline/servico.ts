@@ -61,6 +61,8 @@ export interface PipelineStore {
     gravarMovimento(dados: DadosMovimento): Promise<NegocioDto>;
 
     conversaDaSessao(sessaoId: string, conversaId: string): Promise<boolean>;
+    /** Id da `Conversa` da sessão com essa chave externa (jid), ou null se ainda não foi registrada. */
+    conversaPorChave(sessaoId: string, chave: string): Promise<string | null>;
     negocioAbertoDaConversa(sessaoId: string, pipelineId: string, conversaId: string): Promise<{ id: string } | null>;
     /** O usuário é dono da sessão ou tem acesso compartilhado a ela (pode ser responsável). */
     usuarioTemAcesso(sessaoId: string, usuarioId: string): Promise<boolean>;
@@ -153,9 +155,14 @@ export async function criarNegocio(c: Contexto, entrada: CriarNegocioEntrada, or
     const { funil, etapa } = alvo.data;
     if (etapa.fecha) return falha(400, "Crie o negócio numa etapa aberta e mova depois.");
 
-    if (entrada.conversaId) {
-        if (!(await c.store.conversaDaSessao(c.sessaoId, entrada.conversaId))) return falha(400, "Conversa não encontrada neste número.");
-        if (await c.store.negocioAbertoDaConversa(c.sessaoId, funil.id, entrada.conversaId)) return falha(409, "Esta conversa já tem um negócio aberto neste funil.");
+    let conversaId = entrada.conversaId ?? null;
+    if (!conversaId && entrada.conversaChave) {
+        conversaId = await c.store.conversaPorChave(c.sessaoId, entrada.conversaChave);
+        if (!conversaId) return falha(400, "Conversa ainda não registrada neste número.");
+    }
+    if (conversaId) {
+        if (!(await c.store.conversaDaSessao(c.sessaoId, conversaId))) return falha(400, "Conversa não encontrada neste número.");
+        if (await c.store.negocioAbertoDaConversa(c.sessaoId, funil.id, conversaId)) return falha(409, "Esta conversa já tem um negócio aberto neste funil.");
     }
 
     // Quem não vê tudo fica sempre como responsável do que cria; o dono pode escolher (ou deixar sem responsável).
@@ -168,7 +175,7 @@ export async function criarNegocio(c: Contexto, entrada: CriarNegocioEntrada, or
             sessionId: c.sessaoId,
             pipelineId: funil.id,
             etapaId: etapa.id,
-            conversaId: entrada.conversaId ?? null,
+            conversaId,
             titulo: entrada.titulo,
             valorCentavos: entrada.valorCentavos ?? 0,
             responsavelId,

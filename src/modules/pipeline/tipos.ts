@@ -39,6 +39,8 @@ export interface NegocioDto {
     notas: string | null;
     criadoEm: Date;
     atualizadoEm: Date;
+    /** Contato da conversa ligada (só nas listagens); `chave` é o jid da conversa. */
+    contato?: { chave: string; nome: string | null } | null;
 }
 
 /** Quem está agindo e o que enxerga. `todos` = dono da sessão ou SUPERADMIN; os demais só veem o que é deles. */
@@ -78,6 +80,8 @@ export const criarNegocioSchema = z.object({
     pipelineId: z.string().min(1).optional(),
     etapaId: z.string().min(1).optional(),
     conversaId: z.string().min(1).optional(),
+    /** Alternativa ao `conversaId` para quem só conhece o jid do chat (ex.: botão no chat). */
+    conversaChave: z.string().min(1).max(191).optional(),
     valorCentavos: centavos.optional(),
     responsavelId: z.string().min(1).nullish(),
     previsaoFechamento: data.nullish(),

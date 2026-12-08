@@ -254,7 +254,18 @@ campos personalizados do negócio, e qualquer mudança no comportamento da IA se
 - **Não coberto por teste contra banco real:** o armazenamento Prisma (`armazenamento.ts`). O serviço e as rotas foram
   testados com um armazenamento em memória que filtra por sessão como o real; as consultas Prisma repetem `sessionId` em
   todo `where`, mas isso só se confirma com `db:push` num banco de teste.
-- Ainda **não existe tela** (P2) nem etiquetas automáticas (P3): `etiquetaId` já existe na etapa, sem uso.
+- **P2 implementada, também atrás de `PIPELINE_ATIVO`:** tela `/dashboard/pipeline` (item "Pipeline" no menu, grupo
+  Mensagens) com quadro kanban em `@dnd-kit/core`. Soltar sobre uma coluna manda o cartão para o fim; soltar sobre um
+  cartão coloca antes dele. O movimento aparece na hora e volta atrás se o servidor recusar. Soltar em etapa de perda
+  pede o motivo. Dá para arrastar pelo teclado (Espaço e setas). Sem funil, a tela oferece "Criar funil padrão" (só o dono
+  consegue; os demais recebem 403). Com a flag desligada a tela mostra um aviso, não quebra.
+  - Lógica do quadro sem React em `src/modules/pipeline/quadro.ts` (com testes); componentes em `src/components/pipeline`.
+  - O cabeçalho do chat ganhou "Criar negócio" (não aparece em grupos nem com a flag desligada). A API aceita
+    `conversaChave` (jid do chat) no lugar de `conversaId`; se a conversa ainda não foi gravada em `Conversa`, responde 400.
+  - A listagem de negócios devolve `contato` (`chave` e nome) para o cartão mostrar quem é o cliente.
+  - Fora do escopo da P2: escolher responsável na tela, editar etapas do funil pela interface (a API já permite) e filtros.
+  - A tela não foi aberta num navegador com banco: foi verificada por tipos, lint e testes da lógica pura.
+- Ainda **não existem etiquetas automáticas** (P3): `etiquetaId` já existe na etapa, sem uso.
 
 ## Decisões do dono
 
