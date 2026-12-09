@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, MessageCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CriarNegocioSocialBotao } from "@/components/pipeline/criar-negocio-social-botao";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ConversaSocialDto, MensagemSocialDto } from "@/modules/conversas/social-lista";
@@ -163,12 +164,15 @@ export default function CaixaSocialPage() {
                         <p className="text-sm text-muted-foreground">Escolha uma conversa.</p>
                     ) : (
                         <div className="space-y-3">
-                            <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
                                 <h2 className="font-semibold">{aberta.nome || aberta.chave}</h2>
                                 <p className="text-xs text-muted-foreground">
                                     {rotuloCanal(aberta.canal)} · {aberta.contaNome} ·{" "}
                                     {janelaAberta(aberta, agora) ? `dá para responder até ${hora(aberta.janelaAte as string)}` : "janela de 24 h encerrada"}
                                 </p>
+                              </div>
+                              <CriarNegocioSocialBotao conversaId={aberta.id} nome={`${rotuloCanal(aberta.canal)} · ${aberta.nome || aberta.chave}`} />
                             </div>
                             {carregandoMsgs ? <Loader2 className="h-5 w-5 animate-spin" /> : (
                                 <ul className="space-y-2">

@@ -73,13 +73,14 @@ export const pipelineStore: PipelineStore = {
         });
         const ids = [...new Set(negocios.map((n) => n.conversaId).filter((x): x is string => !!x))];
         if (ids.length === 0) return negocios.map((n) => ({ ...n, contato: null }));
-        const conversas = await prisma.conversa.findMany({ where: { sessionId: sessaoId, id: { in: ids } }, select: { id: true, chaveExterna: true } });
+        // Conversas do número e, vindas da fase D, as de Instagram/Messenger ligadas por quem tinha acesso à conta social.
+        const conversas = await prisma.conversa.findMany({ where: { id: { in: ids }, OR: [{ sessionId: sessaoId }, { contaSocialId: { not: null } }] }, select: { id: true, chaveExterna: true, nome: true, contaSocialId: true } });
         const contatos = await prisma.contact.findMany({
-            where: { sessionId: sessaoId, jid: { in: conversas.map((c) => c.chaveExterna) } },
+            where: { sessionId: sessaoId, jid: { in: conversas.filter((c) => !c.contaSocialId).map((c) => c.chaveExterna) } },
             select: { jid: true, name: true, notify: true, verifiedName: true },
         });
         const nomes = new Map(contatos.map((c) => [c.jid, c.name || c.notify || c.verifiedName || null]));
-        const porId = new Map(conversas.map((c) => [c.id, { chave: c.chaveExterna, nome: nomes.get(c.chaveExterna) ?? null }]));
+        const porId = new Map(conversas.map((c) => [c.id, { chave: c.chaveExterna, nome: c.contaSocialId ? c.nome : (nomes.get(c.chaveExterna) ?? null) }]));
         return negocios.map((n) => ({ ...n, contato: n.conversaId ? (porId.get(n.conversaId) ?? null) : null }));
     },
 

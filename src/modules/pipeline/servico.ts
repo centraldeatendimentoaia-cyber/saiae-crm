@@ -108,6 +108,11 @@ export interface Contexto {
     sessaoNome: string;
     visao: Visao;
     agora?: () => Date;
+    /**
+     * Conversa de Instagram/Messenger que a ROTA já validou (acesso à conta social). Só ela pode ser ligada a um negócio
+     * sem pertencer ao número; um `conversaId` vindo do cliente nunca ganha essa exceção.
+     */
+    conversaSocialId?: string;
 }
 
 const ehChaveDuplicada = (e: unknown) => typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
@@ -254,7 +259,7 @@ export async function criarNegocio(c: Contexto, entrada: CriarNegocioEntrada, or
         if (!conversaId) return falha(400, "Conversa ainda não registrada neste número.");
     }
     if (conversaId) {
-        if (!(await c.store.conversaDaSessao(c.sessaoId, conversaId))) return falha(400, "Conversa não encontrada neste número.");
+        if (conversaId !== c.conversaSocialId && !(await c.store.conversaDaSessao(c.sessaoId, conversaId))) return falha(400, "Conversa não encontrada neste número.");
         if (await c.store.negocioAbertoDaConversa(c.sessaoId, funil.id, conversaId)) return falha(409, "Esta conversa já tem um negócio aberto neste funil.");
     }
 

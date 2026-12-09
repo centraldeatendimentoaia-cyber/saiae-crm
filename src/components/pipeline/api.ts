@@ -39,6 +39,9 @@ export const listarNegocios = (sid: string, pipelineId: string) => chamar<Cartao
 export interface DadosNegocio { titulo: string; valorCentavos: number; previsaoFechamento: string | null; notas: string | null }
 export const criarNegocio = (sid: string, d: DadosNegocio & { pipelineId: string; etapaId: string; conversaChave?: string }) =>
     chamar<CartaoNegocio>(`/api/negocios/${base(sid)}`, { method: "POST", body: JSON.stringify(d) });
+/** Negócio a partir de conversa de Instagram/Messenger; `sessionId` é o número cujo funil recebe o negócio. */
+export const criarNegocioDeConversaSocial = (conversaId: string, d: DadosNegocio & { sessionId: string; pipelineId: string; etapaId: string }) =>
+    chamar<CartaoNegocio>(`/api/conversas-sociais/${encodeURIComponent(conversaId)}/negocio`, { method: "POST", body: JSON.stringify(d) });
 export const editarNegocio = (sid: string, id: string, d: DadosNegocio) =>
     chamar<CartaoNegocio>(`/api/negocios/${base(sid)}/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(d) });
 export const moverNegocio = (sid: string, id: string, d: { etapaId: string; posicao: number; motivoPerda?: string }) =>

@@ -211,6 +211,15 @@ Só a fundação, sem tela e sem envio. Atrás da flag `CONVERSAS_SOCIAL` (padr�
   continua sendo sucesso. "SAIR"/"PARAR" recebido agora grava o opt-out mesmo sem automação ligada. Sem trava contra
   duplo clique no servidor (o botão fica desabilitado durante o envio). **Nunca testado com a Meta**: usar só conta de
   teste.
+- **Negócio a partir de conversa social:** botão "Criar negócio" no painel da conversa, `POST
+  /api/conversas-sociais/:id/negocio { sessionId, titulo, ... }`. **Decisão de desenho:** o funil continua sendo por
+  número (`Pipeline.sessionId`), e a conta social não tem funil próprio; o negócio entra no funil do número escolhido
+  (na tela, o número selecionado no painel). Exige acesso à conta social (STAFF só nas atribuídas) **e** ao número. O
+  negócio fica com o mesmo isolamento de qualquer outro (STAFF vira responsável e só vê os seus). A rota passa
+  `conversaSocialId` no contexto do serviço, e só esse id escapa da checagem "a conversa é deste número"; um
+  `conversaId` vindo do cliente continua recusado. Limites: quem só tem a conta social e nenhum número não consegue criar;
+  etiqueta da etapa não se aplica (não há chat de WhatsApp), nem as regras por evento e a IA, que olham mensagens do
+  WhatsApp. O cartão mostra o nome e o id da conversa social.
 - **Fora desta etapa:** comentário, mídia, eco de mensagem enviada pelo app da
   Meta, nome e foto do contato, lista com filtro por canal e conta, negócio a partir de conversa social, tela de
   atribuição. **Não testado contra MySQL nem contra a Meta real.**

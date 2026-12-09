@@ -271,3 +271,28 @@ describe("etiqueta de estado (P3)", () => {
         expect(rotulos()).toEqual(["Nova de entrada"]);
     });
 });
+
+describe("negócio de conversa social (fase D)", () => {
+    it("conversa que não é do número é recusada, a não ser a que a rota validou", async () => {
+        const funil = dados<FunilDto>(await criarFunil(ctx("A"), "Vendas"));
+        expect(await criarNegocio(ctx("A"), { titulo: "IG", conversaId: "social-1" })).toMatchObject({ ok: false, status: 400 });
+        const comExcecao = { ...ctx("A"), conversaSocialId: "social-1" };
+        const n = dados<NegocioDto>(await criarNegocio(comExcecao, { titulo: "IG", conversaId: "social-1" }));
+        expect(n).toMatchObject({ conversaId: "social-1", pipelineId: funil.id, origem: "manual" });
+        // a exceção vale só para o id validado, não para outra conversa qualquer
+        expect(await criarNegocio(comExcecao, { titulo: "Outra", conversaId: "social-2" })).toMatchObject({ ok: false, status: 400 });
+    });
+
+    it("a mesma conversa social não ganha dois negócios abertos no funil", async () => {
+        await criarFunil(ctx("A"), "Vendas");
+        const c = { ...ctx("A"), conversaSocialId: "social-1" };
+        dados(await criarNegocio(c, { titulo: "IG", conversaId: "social-1" }));
+        expect(await criarNegocio(c, { titulo: "IG de novo", conversaId: "social-1" })).toMatchObject({ ok: false, status: 409 });
+    });
+
+    it("STAFF que cria a partir de conversa social fica como responsável", async () => {
+        await criarFunil(ctx("A"), "Vendas");
+        const n = dados<NegocioDto>(await criarNegocio({ ...ctx("A", STAFF1), conversaSocialId: "social-1" }, { titulo: "IG", conversaId: "social-1" }));
+        expect(n.responsavelId).toBe("staff1");
+    });
+});
