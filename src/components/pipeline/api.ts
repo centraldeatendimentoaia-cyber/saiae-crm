@@ -17,6 +17,10 @@ async function chamar<T>(url: string, init?: RequestInit): Promise<T> {
 
 const base = (sessionId: string) => encodeURIComponent(sessionId);
 
+export interface Regras { contatoNovo: boolean; clienteRespondeu: boolean; agendamento: boolean; venda: boolean }
+export const lerRegras = (sid: string) => chamar<Regras>(`/api/pipelines/${base(sid)}/regras`);
+export const salvarRegras = (sid: string, d: Partial<Regras>) => chamar<Regras>(`/api/pipelines/${base(sid)}/regras`, { method: "PUT", body: JSON.stringify(d) });
+
 export const listarFunis = (sid: string) => chamar<Funil[]>(`/api/pipelines/${base(sid)}`);
 export const criarFunil = (sid: string, nome: string) => chamar<Funil>(`/api/pipelines/${base(sid)}`, { method: "POST", body: JSON.stringify({ nome }) });
 export const listarNegocios = (sid: string, pipelineId: string) => chamar<CartaoNegocio[]>(`/api/negocios/${base(sid)}?pipelineId=${encodeURIComponent(pipelineId)}`);

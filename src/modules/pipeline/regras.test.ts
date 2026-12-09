@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ETAPAS_PADRAO, decidirMovimento, etapaInicial, etiquetaRepetida, etiquetasParaTrocar, planejarEtapas, podeAgirNoNegocio, reposicionar, visaoDoUsuario } from "./regras";
+import { ETAPAS_PADRAO, decidirMovimento, ehAvanco, etapaAlvo, etapaInicial, etiquetaRepetida, regraDoResultado, etiquetasParaTrocar, planejarEtapas, podeAgirNoNegocio, reposicionar, visaoDoUsuario } from "./regras";
 import type { EtapaDto } from "./tipos";
 
 const etapa = (id: string, posicao: number, extra: Partial<EtapaDto> = {}): EtapaDto => ({ id, pipelineId: "f1", nome: `Etapa ${id}`, posicao, cor: "#111111", fecha: null, etiquetaId: null, ...extra });
@@ -66,7 +66,7 @@ describe("planejarEtapas", () => {
         expect(p).toMatchObject({ ok: true, remover: [] });
         if (!p.ok) return;
         expect(p.atualizar.map((e) => [e.id, e.posicao])).toEqual([["e3", 0], ["e1", 1], ["e2", 2]]);
-        expect(p.criar).toEqual([{ nome: "Nova", cor: "#ff0000", fecha: null, etiquetaId: null, posicao: 3 }]);
+        expect(p.criar).toEqual([{ nome: "Nova", cor: "#ff0000", fecha: null, etiquetaId: null, gatilho: null, posicao: 3 }]);
     });
     it("etapa que sumiu da lista é removida quando está vazia", () => {
         const p = planejarEtapas(atuais, [entrada("e1", "A"), entrada("e2", "B")], new Map([["e1", 4]]));
@@ -114,4 +114,27 @@ describe("etiquetaRepetida", () => {
         expect(etiquetaRepetida([{ etiquetaId: "l1" }, { etiquetaId: null }, { etiquetaId: null }, { etiquetaId: "l1" }])).toBe("l1");
         expect(etiquetaRepetida([{ etiquetaId: "l1" }, { etiquetaId: "l2" }, {}])).toBeNull();
     });
+});
+
+describe("etapaAlvo e ehAvanco", () => {
+    const etapas = [etapa("a", 0), etapa("b", 1, { gatilho: "conversa" }), etapa("c", 2, { gatilho: "agendado" }), etapa("g", 3, { fecha: "GANHO" }), etapa("p", 4, { fecha: "PERDIDO" })];
+    it("acha a etapa pelo gatilho; venda vai à primeira etapa de ganho", () => {
+        expect(etapaAlvo(etapas, "cliente_respondeu")?.id).toBe("b");
+        expect(etapaAlvo(etapas, "agendamento")?.id).toBe("c");
+        expect(etapaAlvo(etapas, "venda")?.id).toBe("g");
+    });
+    it("funil sem o gatilho não tem alvo", () => {
+        expect(etapaAlvo([etapa("a", 0)], "agendamento")).toBeNull();
+        expect(etapaAlvo([etapa("a", 0)], "venda")).toBeNull();
+    });
+    it("só avança, só para negócio aberto", () => {
+        expect(ehAvanco(etapas, { etapaId: "a", status: "ABERTO" }, etapas[2])).toBe(true);
+        expect(ehAvanco(etapas, { etapaId: "c", status: "ABERTO" }, etapas[1])).toBe(false);
+        expect(ehAvanco(etapas, { etapaId: "c", status: "ABERTO" }, etapas[2])).toBe(false);
+        expect(ehAvanco(etapas, { etapaId: "a", status: "PERDIDO" }, etapas[2])).toBe(false);
+    });
+});
+
+describe("regraDoResultado", () => {
+    it.each([["agendamento_solicitado", "agendamento"], ["agendamento_confirmado", "agendamento"], ["comparecimento", "venda"], ["venda", "venda"], ["lead_recebido", null]])("%s -> %s", (t, r) => expect(regraDoResultado(t)).toBe(r));
 });

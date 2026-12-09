@@ -92,6 +92,7 @@ model Session {
   sessionAccesses   SessionAccess[]
   conversas         Conversa[]
   pipelines         Pipeline[]
+  pipelineRegras    PipelineRegras?
 }
 
 model Contact {
@@ -1116,6 +1117,19 @@ enum StatusNegocio {
   PERDIDO
 }
 
+/// Regras automáticas do pipeline por número (P3). Tudo desligado por padrão: cada regra só liga por decisão do dono.
+/// Regras só avançam o negócio de etapa e trocam a etiqueta; nunca enviam mensagem.
+model PipelineRegras {
+  sessionId        String   @id // Session.id (cuid)
+  contatoNovo      Boolean  @default(false) // contato que nunca teve negócio escreve: cria o negócio na etapa de entrada
+  clienteRespondeu Boolean  @default(false) // cliente responde depois de nós: entrada vira etapa com gatilho "conversa"
+  agendamento      Boolean  @default(false) // agendamento solicitado/confirmado (ResultEvent): vira etapa "agendado"
+  venda            Boolean  @default(false) // comparecimento ou venda (ResultEvent): fecha como ganho
+  atualizadoEm     DateTime @updatedAt
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
 model Pipeline {
   id        String   @id @default(cuid())
   sessionId String // Session.id (cuid); a sessão é a fronteira de isolamento
@@ -1141,6 +1155,8 @@ model PipelineEtapa {
   fecha      StatusNegocio?
   /// Etiqueta de estado ligada à etapa (P3). Sem relação Prisma para não alterar `Label`; validada no servidor.
   etiquetaId String?
+  /// Papel da etapa nas regras por evento (P3): "conversa" (cliente respondeu) ou "agendado". Null = nenhum.
+  gatilho    String?
 
   pipeline Pipeline  @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
   negocios Negocio[]

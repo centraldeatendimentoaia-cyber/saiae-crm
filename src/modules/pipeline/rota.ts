@@ -5,8 +5,9 @@ import { pipelineStore } from "./armazenamento";
 import { visaoDoUsuario } from "./regras";
 import type { Contexto, Resultado } from "./servico";
 
-/** O pipeline fica atrás de flag: desligado por padrão (PIPELINE_ATIVO=true liga). */
-export const pipelineAtivo = () => process.env.PIPELINE_ATIVO === "true";
+import { pipelineAtivo } from "./flag";
+
+export { pipelineAtivo };
 
 /**
  * Porta de entrada de toda rota do pipeline: flag, login, acesso ao número e visão do usuário.

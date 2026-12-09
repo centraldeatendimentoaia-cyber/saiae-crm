@@ -1,6 +1,6 @@
 import type { EtapaGravada } from "./regras";
 import type { DadosMovimento, DadosNovoNegocio, PipelineStore } from "./servico";
-import type { EtapaDto, FunilDto, NegocioDto } from "./tipos";
+import { REGRAS_DESLIGADAS, type EtapaDto, type FunilDto, type NegocioDto, type RegrasDto } from "./tipos";
 
 /** Armazenamento em memória para testes: filtra por `sessionId` como o de produção, então vaza igual se o serviço errar. */
 export function criarStoreFalso() {
@@ -14,6 +14,8 @@ export function criarStoreFalso() {
         conversas: [] as { id: string; sessionId: string; chave?: string }[],
         etiquetas: [] as { id: string; sessaoNome: string; nome: string }[],
         chatLabels: [] as { labelId: string; chatJid: string }[],
+        regras: new Map<string, RegrasDto>(),
+        mensagensEnviadas: [] as { sessaoId: string; chave: string; em: Date }[],
         acessos: [] as { sessionId: string; usuarioId: string }[],
         donos: new Map<string, string>(), // sessionId -> userId
     };
@@ -92,6 +94,11 @@ export function criarStoreFalso() {
         },
         async conversaDaSessao(sessaoId, conversaId) { return dados.conversas.some((c) => c.id === conversaId && c.sessionId === sessaoId); },
         async conversaPorChave(sessaoId, chave) { return dados.conversas.find((c) => c.sessionId === sessaoId && c.chave === chave)?.id ?? null; },
+        async nomeDaSessao(sessaoId) { return `nome-${sessaoId}`; },
+        async regras(sessaoId) { return dados.regras.get(sessaoId) ?? { ...REGRAS_DESLIGADAS }; },
+        async salvarRegras(sessaoId, d) { const r = { ...(dados.regras.get(sessaoId) ?? REGRAS_DESLIGADAS), ...d }; dados.regras.set(sessaoId, r); return r; },
+        async negociosDaConversa(sessaoId, conversaId) { return dados.negocios.filter((n) => n.sessionId === sessaoId && n.conversaId === conversaId); },
+        async enviouAntes(sessaoId, chave, antesDe) { return dados.mensagensEnviadas.some((m) => m.sessaoId === sessaoId && m.chave === chave && m.em < antesDe); },
         async chaveDaConversa(sessaoId, conversaId) { return dados.conversas.find((c) => c.id === conversaId && c.sessionId === sessaoId)?.chave ?? null; },
         async etiquetasDaSessao(sessaoNome, ids) { return dados.etiquetas.filter((e) => e.sessaoNome === sessaoNome && ids.includes(e.id)).map((e) => e.id); },
         async criarEtiquetas(sessaoNome, itens) {

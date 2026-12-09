@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export type StatusNegocio = "ABERTO" | "GANHO" | "PERDIDO";
 export type Fecha = "GANHO" | "PERDIDO";
+/** Papel da etapa nas regras por evento. */
+export type Gatilho = "conversa" | "agendado";
+export const GATILHOS: readonly Gatilho[] = ["conversa", "agendado"];
 
 export interface EtapaDto {
     id: string;
@@ -11,6 +14,7 @@ export interface EtapaDto {
     cor: string;
     fecha: Fecha | null;
     etiquetaId: string | null;
+    gatilho?: Gatilho | null;
 }
 
 export interface FunilDto {
@@ -43,6 +47,15 @@ export interface NegocioDto {
     contato?: { chave: string; nome: string | null } | null;
 }
 
+/** Regras automáticas por número (P3). Todas desligadas por padrão. */
+export interface RegrasDto {
+    contatoNovo: boolean;
+    clienteRespondeu: boolean;
+    agendamento: boolean;
+    venda: boolean;
+}
+export const REGRAS_DESLIGADAS: RegrasDto = { contatoNovo: false, clienteRespondeu: false, agendamento: false, venda: false };
+
 /** Quem está agindo e o que enxerga. `todos` = dono da sessão ou SUPERADMIN; os demais só veem o que é deles. */
 export interface Visao {
     todos: boolean;
@@ -64,8 +77,17 @@ export const etapaEntradaSchema = z.object({
     cor: cor.optional(),
     fecha: z.enum(["GANHO", "PERDIDO"]).nullish(),
     etiquetaId: z.string().min(1).nullish(),
+    gatilho: z.enum(GATILHOS as [Gatilho, ...Gatilho[]]).nullish(),
 });
 export type EtapaEntrada = z.infer<typeof etapaEntradaSchema>;
+
+export const atualizarRegrasSchema = z.object({
+    contatoNovo: z.boolean().optional(),
+    clienteRespondeu: z.boolean().optional(),
+    agendamento: z.boolean().optional(),
+    venda: z.boolean().optional(),
+});
+export type AtualizarRegrasEntrada = z.infer<typeof atualizarRegrasSchema>;
 
 export const criarFunilSchema = z.object({ nome });
 

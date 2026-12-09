@@ -7,6 +7,7 @@ import { resolveToPhoneJid, isLidJid, normalizeJid, telefoneDoLid } from "@/lib/
 import { Server } from "socket.io";
 import { logger } from "@/lib/logger";
 import { fundirLidSegura, registrarMensagemSegura } from "@/modules/conversas/gancho";
+import { aplicarMensagemSegura } from "@/modules/pipeline/gancho";
 import { ehPrimeiraRecebida, origemDaMensagem, podeSerPrimeiraRecebida, registrarOrigemConversa } from "@/modules/metricas/anuncio";
 
 export async function processAndSaveMessage(
@@ -266,6 +267,7 @@ export async function processAndSaveMessage(
         });
         
         // Resumo da conversa para a lista (best effort: nunca atrasa nem derruba o salvamento da mensagem).
+        // Regras do pipeline (desligadas por padrão) rodam depois do resumo, porque o negócio liga na conversa.
         void registrarMensagemSegura({
             sessionId: dbSessionId,
             chave: normalizeJid(normalizedRemoteJid),
@@ -274,7 +276,14 @@ export async function processAndSaveMessage(
             texto: text,
             timestamp,
             aoVivo: triggerWebhook,
-        });
+        }).then(() => aplicarMensagemSegura({
+            sessaoId: dbSessionId,
+            chave: normalizeJid(normalizedRemoteJid),
+            fromMe: fromMe || false,
+            aoVivo: triggerWebhook,
+            timestamp,
+            nome: fromMe ? null : (pushName ?? null),
+        }));
 
         // Ensure contact exists (Upsert Contact)
         const finalRemoteJid = normalizeJid(normalizedRemoteJid);

@@ -275,9 +275,31 @@ campos personalizados do negócio, e qualquer mudança no comportamento da IA se
   - Falha ao gravar a etiqueta não desfaz o movimento: vira aviso no log, porque a etiqueta é um espelho.
   - `Label.sessionId` guarda o nome Baileys da sessão (não o cuid), por isso o contexto do serviço ganhou `sessaoNome`.
     A etiqueta é gravada só no banco, como as demais rotas de etiqueta (não é enviada ao WhatsApp).
-  - **Falta da P3:** o sentido inverso (trocar a etiqueta à mão na conversa move o negócio) e as regras por evento
-    (contato novo, resposta do cliente, agendamento, venda, sem resposta). Etapas de funis criados antes desta parte
-    ficam sem etiqueta até alguém ligar uma pela edição do funil.
+  - Etapas de funis criados antes desta parte ficam sem etiqueta até alguém ligar uma pela edição do funil.
+- **P3, parte 2 (regras por evento), atrás de `PIPELINE_ATIVO` e de uma chave por regra e por número** (tabela nova
+  `PipelineRegras`, tudo desligado; botão "Regras automáticas" na tela do pipeline, só para o dono; `GET/PUT
+  /api/pipelines/[sessionId]/regras`). Coluna nova `PipelineEtapa.gatilho` (`conversa` ou `agendado`) diz qual etapa cada
+  regra procura; o funil padrão já nasce com "Em conversa" e "Agendado" marcadas. Só olham o **funil padrão** do número.
+
+  | Regra | Quando | O que faz |
+  |---|---|---|
+  | `contatoNovo` | mensagem recebida ao vivo, em conversa sem nenhum negócio (nem fechado) neste funil | cria o negócio na etapa de entrada, origem `regra:contato_novo`, sem responsável |
+  | `clienteRespondeu` | mensagem recebida ao vivo, negócio aberto ainda na etapa de entrada, e já havíamos enviado algo antes | move para a etapa com gatilho `conversa` |
+  | `agendamento` | importação de resultados com `agendamento_solicitado` ou `agendamento_confirmado` | move o negócio aberto do contato para a etapa com gatilho `agendado` |
+  | `venda` | importação com `comparecimento` ou `venda` | move para a primeira etapa de ganho (fecha como GANHO) |
+
+  - Só **avançam** (etapa de posição maior) e só negócio **aberto**; nunca voltam, nunca marcam perdido, nunca enviam
+    mensagem, e não criam negócio a partir de importação. O histórico grava `regra:<nome>` e a etiqueta acompanha.
+  - Grupos, mensagens enviadas por nós e histórico sincronizado são ignorados. Mensagens simultâneas da mesma conversa
+    são enfileiradas, para o contato novo não gerar dois negócios.
+  - Ligações: `process-message.ts` (depois de gravar o resumo da conversa) e a rota de importação de resultados;
+    ambas só chamam `gancho.ts`, que nunca lança e não toca no banco com a flag desligada.
+  - `ResultEvent` hoje só nasce por importação; quando a agenda ou o caixa gravarem eventos direto, basta chamar
+    `aplicarResultadosSegura` no mesmo ponto.
+  - **Ainda falta da P3:** "sem resposta por N dias" (só sugere; precisa de lugar para as sugestões) e o sentido inverso
+    (trocar a etiqueta à mão na conversa move o negócio).
+  - Não testado contra banco real: as consultas novas do armazenamento (`regras`, `negociosDaConversa`, `enviouAntes`).
+    O `db:push` agora cria também `PipelineRegras` e a coluna `gatilho`.
 
 ## Decisões do dono
 

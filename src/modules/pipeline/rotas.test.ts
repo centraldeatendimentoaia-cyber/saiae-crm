@@ -21,6 +21,7 @@ vi.mock("./armazenamento", () => ({ get pipelineStore() { return h.store; } }));
 import { POST as criarFunilRota, GET as listarFunisRota } from "@/app/api/pipelines/[sessionId]/route";
 import { POST as criarNegocioRota, GET as listarNegociosRota } from "@/app/api/negocios/[sessionId]/route";
 import { POST as moverRota } from "@/app/api/negocios/[sessionId]/[id]/mover/route";
+import { GET as lerRegrasRota, PUT as salvarRegrasRota } from "@/app/api/pipelines/[sessionId]/regras/route";
 
 let f: ReturnType<typeof criarStoreFalso>;
 const req = (url: string, corpo?: unknown) => new NextRequest(`http://localhost${url}`, corpo === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
@@ -101,11 +102,35 @@ describe("STAFF pelas rotas", () => {
         await criarFunilRota(req("/x", { nome: "Vendas" }), params({ sessionId: "loja-a" }));
         const negA = (await json(await criarNegocioRota(req("/x", { titulo: "Do A" }), params({ sessionId: "loja-a" })))).data;
         // o mesmo usuário (com acesso concedido ao B, no mock) tenta mover o negócio do A pela URL do B
-        const funilB = await f.store.criarFunil("B", "Vendas", true, [{ nome: "Em conversa", cor: "#000000", fecha: null, etiquetaId: null, posicao: 0 }]);
+        const funilB = await f.store.criarFunil("B", "Vendas", true, [{ nome: "Em conversa", cor: "#000000", fecha: null, etiquetaId: null, gatilho: null, posicao: 0 }]);
         h.sessoes[1].userId = "dono";
         f.dados.donos.set("B", "dono");
         const r = await moverRota(req("/x", { etapaId: funilB.etapas[0].id }), params({ sessionId: "loja-b", id: negA.id }));
         expect(r.status).toBe(404);
         expect(f.dados.negocios.find((n) => n.id === negA.id)?.sessionId).toBe("A");
+    });
+});
+
+describe("regras automáticas", () => {
+    const put = (corpo: unknown) => new NextRequest("http://localhost/x", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
+
+    it("nascem todas desligadas; o dono liga uma e as outras ficam como estavam", async () => {
+        const antes = await json(await lerRegrasRota(req("/x"), params({ sessionId: "loja-a" })));
+        expect(antes.data).toEqual({ contatoNovo: false, clienteRespondeu: false, agendamento: false, venda: false });
+        const depois = await json(await salvarRegrasRota(put({ agendamento: true }), params({ sessionId: "loja-a" })));
+        expect(depois.data).toEqual({ contatoNovo: false, clienteRespondeu: false, agendamento: true, venda: false });
+    });
+    it("quem não é o dono do número não lê nem muda (403), e corpo inválido é 400", async () => {
+        h.usuario = { id: "staff1", role: "STAFF" };
+        expect((await lerRegrasRota(req("/x"), params({ sessionId: "loja-a" }))).status).toBe(403);
+        expect((await salvarRegrasRota(put({ venda: true }), params({ sessionId: "loja-a" }))).status).toBe(403);
+        h.usuario = { id: "dono", role: "OWNER" };
+        expect((await salvarRegrasRota(put({ venda: "sim" }), params({ sessionId: "loja-a" }))).status).toBe(400);
+    });
+    it("a configuração de um número não vaza para outro", async () => {
+        await salvarRegrasRota(put({ venda: true }), params({ sessionId: "loja-a" }));
+        h.usuario = { id: "outro", role: "OWNER" };
+        const b = await json(await lerRegrasRota(req("/x"), params({ sessionId: "loja-b" })));
+        expect(b.data.venda).toBe(false);
     });
 });

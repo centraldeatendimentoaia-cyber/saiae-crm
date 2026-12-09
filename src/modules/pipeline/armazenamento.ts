@@ -1,21 +1,23 @@
 import { prisma } from "@/lib/prisma";
 import type { EtapaGravada } from "./regras";
 import type { DadosMovimento, DadosNovoNegocio, PipelineStore } from "./servico";
-import type { EtapaDto, FunilDto, NegocioDto } from "./tipos";
+import { REGRAS_DESLIGADAS, type EtapaDto, type FunilDto, type NegocioDto, type RegrasDto } from "./tipos";
 
 /**
  * Armazenamento do pipeline no Prisma. Camada fina: as regras ficam em `servico.ts`.
  * Toda escrita repete `sessionId` no where, como segunda barreira de isolamento além da checagem do serviço.
  */
 
-type EtapaRow = { id: string; pipelineId: string; nome: string; posicao: number; cor: string; fecha: "ABERTO" | "GANHO" | "PERDIDO" | null; etiquetaId: string | null };
+type EtapaRow = { id: string; pipelineId: string; nome: string; posicao: number; cor: string; fecha: "ABERTO" | "GANHO" | "PERDIDO" | null; etiquetaId: string | null; gatilho: string | null };
 type FunilRow = { id: string; sessionId: string; nome: string; padrao: boolean; etapas: EtapaRow[] };
 
-const etapaDto = (e: EtapaRow): EtapaDto => ({ id: e.id, pipelineId: e.pipelineId, nome: e.nome, posicao: e.posicao, cor: e.cor, fecha: e.fecha === "GANHO" || e.fecha === "PERDIDO" ? e.fecha : null, etiquetaId: e.etiquetaId });
+const etapaDto = (e: EtapaRow): EtapaDto => ({ id: e.id, pipelineId: e.pipelineId, nome: e.nome, posicao: e.posicao, cor: e.cor, fecha: e.fecha === "GANHO" || e.fecha === "PERDIDO" ? e.fecha : null, etiquetaId: e.etiquetaId, gatilho: e.gatilho === "conversa" || e.gatilho === "agendado" ? e.gatilho : null });
 const funilDto = (f: FunilRow): FunilDto => ({ id: f.id, sessionId: f.sessionId, nome: f.nome, padrao: f.padrao, etapas: f.etapas.map(etapaDto) });
 const incluirEtapas = { etapas: { orderBy: { posicao: "asc" as const } } };
 
 const LIMITE_LISTA = 2000;
+const TTL_REGRAS_MS = 30_000;
+const cacheRegras = new Map<string, { em: number; regras: RegrasDto }>();
 
 export const pipelineStore: PipelineStore = {
     async listarFunis(sessaoId) {
@@ -30,7 +32,7 @@ export const pipelineStore: PipelineStore = {
 
     async criarFunil(sessaoId, nome, padrao, etapas: EtapaGravada[]) {
         const row = await prisma.pipeline.create({
-            data: { sessionId: sessaoId, nome, padrao, etapas: { create: etapas.map((e) => ({ nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, posicao: e.posicao })) } },
+            data: { sessionId: sessaoId, nome, padrao, etapas: { create: etapas.map((e) => ({ nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, gatilho: e.gatilho, posicao: e.posicao })) } },
             include: incluirEtapas,
         });
         return funilDto(row);
@@ -40,8 +42,8 @@ export const pipelineStore: PipelineStore = {
         await prisma.$transaction([
             ...(dados.nome ? [prisma.pipeline.updateMany({ where: { id: funilId, sessionId: sessaoId }, data: { nome: dados.nome } })] : []),
             prisma.pipelineEtapa.deleteMany({ where: { id: { in: dados.remover }, pipelineId: funilId } }),
-            ...dados.atualizar.map((e) => prisma.pipelineEtapa.updateMany({ where: { id: e.id, pipelineId: funilId }, data: { nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, posicao: e.posicao } })),
-            ...dados.criar.map((e) => prisma.pipelineEtapa.create({ data: { pipelineId: funilId, nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, posicao: e.posicao } })),
+            ...dados.atualizar.map((e) => prisma.pipelineEtapa.updateMany({ where: { id: e.id, pipelineId: funilId }, data: { nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, gatilho: e.gatilho, posicao: e.posicao } })),
+            ...dados.criar.map((e) => prisma.pipelineEtapa.create({ data: { pipelineId: funilId, nome: e.nome, cor: e.cor, fecha: e.fecha, etiquetaId: e.etiquetaId, gatilho: e.gatilho, posicao: e.posicao } })),
         ]);
     },
 
@@ -127,6 +129,34 @@ export const pipelineStore: PipelineStore = {
 
     async conversaPorChave(sessaoId, chave) {
         return (await prisma.conversa.findFirst({ where: { sessionId: sessaoId, chaveExterna: chave }, select: { id: true } }))?.id ?? null;
+    },
+
+    async nomeDaSessao(sessaoId) {
+        return (await prisma.session.findUnique({ where: { id: sessaoId }, select: { sessionId: true } }))?.sessionId ?? null;
+    },
+
+    /** Lida a cada mensagem recebida: cache curto em memória (a mudança feita neste processo invalida na hora). */
+    async regras(sessaoId) {
+        const guardada = cacheRegras.get(sessaoId);
+        if (guardada && Date.now() - guardada.em < TTL_REGRAS_MS) return guardada.regras;
+        const r = await prisma.pipelineRegras.findUnique({ where: { sessionId: sessaoId } });
+        const regras: RegrasDto = r ? { contatoNovo: r.contatoNovo, clienteRespondeu: r.clienteRespondeu, agendamento: r.agendamento, venda: r.venda } : { ...REGRAS_DESLIGADAS };
+        cacheRegras.set(sessaoId, { em: Date.now(), regras });
+        return regras;
+    },
+
+    async salvarRegras(sessaoId, dados) {
+        const r = await prisma.pipelineRegras.upsert({ where: { sessionId: sessaoId }, create: { sessionId: sessaoId, ...dados }, update: dados });
+        cacheRegras.delete(sessaoId);
+        return { contatoNovo: r.contatoNovo, clienteRespondeu: r.clienteRespondeu, agendamento: r.agendamento, venda: r.venda };
+    },
+
+    async negociosDaConversa(sessaoId, conversaId) {
+        return prisma.negocio.findMany({ where: { sessionId: sessaoId, conversaId }, orderBy: { criadoEm: "desc" }, take: 50 });
+    },
+
+    async enviouAntes(sessaoId, chave, antesDe) {
+        return !!(await prisma.message.findFirst({ where: { sessionId: sessaoId, remoteJid: chave, fromMe: true, timestamp: { lt: antesDe } }, select: { id: true } }));
     },
 
     async chaveDaConversa(sessaoId, conversaId) {

@@ -4,6 +4,7 @@ import { logger } from "@/lib/logger";
 import { getAuthenticatedUser, isSessionOwner } from "@/lib/api-auth";
 import { interpretarImportacao, MAX_BYTES_IMPORTACAO } from "@/modules/resultados/agenda";
 import { gravarImportacao } from "@/modules/resultados/carregar";
+import { aplicarResultadosSegura } from "@/modules/pipeline/gancho";
 import { desfazerImportacao } from "@/modules/resultados/limpeza";
 import { resolverSessao, resultadosAtivo } from "@/modules/resultados/sessao";
 
@@ -38,6 +39,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     try {
         const { eventos, rejeitadas, recebidas } = lido.resultado;
         const g = await gravarImportacao(sessao, eventos, p.data.formato === "csv" ? "importacao_csv" : "importacao_json");
+        // Regras do pipeline (desligadas por padrão): agendamento e venda importados avançam o negócio aberto do contato.
+        if (g.novos > 0) void aplicarResultadosSegura(sessao.id, eventos);
         return NextResponse.json({ status: true, data: { importacaoId: g.importacaoId, avisos: lido.resultado.avisos, repetidasNoArquivo: lido.resultado.repetidasNoArquivo, recebidas, validas: eventos.length, novos: g.novos, repetidos: g.repetidos, rejeitadas: rejeitadas.slice(0, 50), totalRejeitadas: rejeitadas.length } });
     } catch (e) {
         logger.error("Resultados", "falha ao importar:", e);

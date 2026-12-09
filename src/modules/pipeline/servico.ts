@@ -3,7 +3,7 @@ import {
     ETAPAS_PADRAO, atorUsuario, decidirMovimento, etapaInicial, etiquetaRepetida, etiquetasParaTrocar, planejarEtapas, podeAgirNoNegocio, reposicionar, type EtapaGravada,
 } from "./regras";
 import type {
-    AtualizarNegocioEntrada, CriarNegocioEntrada, EtapaDto, EtapaEntrada, FiltroNegocios, FunilDto, MoverNegocioEntrada, NegocioDto, StatusNegocio, Visao,
+    AtualizarNegocioEntrada, AtualizarRegrasEntrada, CriarNegocioEntrada, EtapaDto, EtapaEntrada, FiltroNegocios, FunilDto, MoverNegocioEntrada, NegocioDto, RegrasDto, StatusNegocio, Visao,
 } from "./tipos";
 
 /**
@@ -67,6 +67,12 @@ export interface PipelineStore {
     /** Dos ids dados, os que são etiquetas desta sessão (`Label.sessionId` é o nome Baileys da sessão). */
     etiquetasDaSessao(sessaoNome: string, ids: string[]): Promise<string[]>;
     /** Cria (ou reaproveita, pelo nome) etiquetas da sessão e devolve os ids na mesma ordem. */
+    nomeDaSessao(sessaoId: string): Promise<string | null>;
+    regras(sessaoId: string): Promise<RegrasDto>;
+    salvarRegras(sessaoId: string, dados: Partial<RegrasDto>): Promise<RegrasDto>;
+    negociosDaConversa(sessaoId: string, conversaId: string): Promise<NegocioDto[]>;
+    /** Já mandamos alguma mensagem nesta conversa antes de `antesDe`? */
+    enviouAntes(sessaoId: string, chave: string, antesDe: Date): Promise<boolean>;
     criarEtiquetas(sessaoNome: string, itens: { nome: string; cor: string }[]): Promise<string[]>;
     /** Tira `remover` e põe `adicionar` no chat; só mexe em etiquetas da sessão e só nas listadas. */
     trocarEtiquetasDoChat(sessaoNome: string, chatJid: string, remover: string[], adicionar: string | null): Promise<void>;
@@ -119,6 +125,8 @@ export async function atualizarFunil(c: Contexto, funilId: string, dados: { nome
     const etiquetasAntes = funil.etapas.map((e) => ({ id: e.id, etiquetaId: e.etiquetaId })); // cópia: o armazenamento pode devolver os mesmos objetos
     let plano = { criar: [] as EtapaGravada[], atualizar: [] as (EtapaGravada & { id: string })[], remover: [] as string[] };
     if (dados.etapas) {
+        const gat = dados.etapas.map((e) => e.gatilho).filter((g): g is NonNullable<typeof g> => !!g);
+        if (new Set(gat).size !== gat.length) return falha(400, "Cada gatilho só pode ficar em uma etapa do funil.");
         if (etiquetaRepetida(dados.etapas)) return falha(400, "A mesma etiqueta não pode ser usada em duas etapas do funil.");
         const pedidas = [...new Set(dados.etapas.map((e) => e.etiquetaId).filter((x): x is string => !!x))];
         if (pedidas.length > 0 && (await c.store.etiquetasDaSessao(c.sessaoNome, pedidas)).length !== pedidas.length) return falha(400, "Etiqueta não encontrada neste número.");
@@ -297,4 +305,41 @@ export async function moverNegocio(c: Contexto, negocioId: string, entrada: Move
     });
     if (!mesmaEtapa) await sincronizarEtiqueta(c, funil, movido);
     return ok(movido);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Regras por evento (P3)
+// ---------------------------------------------------------------------------------------------
+
+export async function lerRegras(c: Contexto): Promise<Resultado<RegrasDto>> {
+    if (!c.visao.todos) return falha(403, SO_DONO);
+    return ok(await c.store.regras(c.sessaoId));
+}
+
+export async function salvarRegras(c: Contexto, dados: AtualizarRegrasEntrada): Promise<Resultado<RegrasDto>> {
+    if (!c.visao.todos) return falha(403, SO_DONO);
+    return ok(await c.store.salvarRegras(c.sessaoId, dados));
+}
+
+/**
+ * Move um negócio ABERTO para uma etapa por causa de um evento. Não confere visão (quem age é o sistema) nem avanço:
+ * quem chama já decidiu (ver `eventos.ts`). O histórico grava `regra:<nome>`. Nunca envia mensagem.
+ */
+export async function moverPorRegra(c: Contexto, funil: FunilDto, negocio: NegocioDto, destino: EtapaDto, regra: string): Promise<boolean> {
+    const decisao = decidirMovimento(destino, negocio, null, c.agora?.() ?? new Date());
+    if (!decisao.ok) return false;
+    const naColuna = await c.store.idsDaEtapa(c.sessaoId, destino.id);
+    const movido = await c.store.gravarMovimento({
+        sessionId: c.sessaoId,
+        negocioId: negocio.id,
+        deEtapaId: negocio.etapaId,
+        paraEtapaId: destino.id,
+        ordemDestino: reposicionar(naColuna, negocio.id),
+        status: decisao.status,
+        fechadoEm: decisao.fechadoEm,
+        motivoPerda: decisao.motivoPerda,
+        ator: `regra:${regra}`,
+    });
+    await sincronizarEtiqueta(c, funil, movido);
+    return true;
 }

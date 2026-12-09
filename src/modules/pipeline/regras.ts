@@ -1,13 +1,13 @@
-import type { EtapaDto, EtapaEntrada, Fecha, StatusNegocio, Visao } from "./tipos";
+import type { EtapaDto, EtapaEntrada, Fecha, Gatilho, StatusNegocio, Visao } from "./tipos";
 
 /** Etapas criadas com o funil. As duas últimas são terminais: cair nelas fecha o negócio. */
-export const ETAPAS_PADRAO: { nome: string; cor: string; fecha: Fecha | null }[] = [
-    { nome: "Novo contato", cor: "#3b82f6", fecha: null },
-    { nome: "Em conversa", cor: "#8b5cf6", fecha: null },
-    { nome: "Agendado", cor: "#f59e0b", fecha: null },
-    { nome: "Proposta", cor: "#06b6d4", fecha: null },
-    { nome: "Ganho", cor: "#22c55e", fecha: "GANHO" },
-    { nome: "Perdido", cor: "#ef4444", fecha: "PERDIDO" },
+export const ETAPAS_PADRAO: { nome: string; cor: string; fecha: Fecha | null; gatilho: Gatilho | null }[] = [
+    { nome: "Novo contato", cor: "#3b82f6", fecha: null, gatilho: null },
+    { nome: "Em conversa", cor: "#8b5cf6", fecha: null, gatilho: "conversa" },
+    { nome: "Agendado", cor: "#f59e0b", fecha: null, gatilho: "agendado" },
+    { nome: "Proposta", cor: "#06b6d4", fecha: null, gatilho: null },
+    { nome: "Ganho", cor: "#22c55e", fecha: "GANHO", gatilho: null },
+    { nome: "Perdido", cor: "#ef4444", fecha: "PERDIDO", gatilho: null },
 ];
 
 export const COR_PADRAO_ETAPA = "#3b82f6";
@@ -88,7 +88,7 @@ export function reposicionar(ids: readonly string[], id: string, posicao?: numbe
 // Edição das etapas do funil
 // ---------------------------------------------------------------------------------------------
 
-export interface EtapaGravada { nome: string; cor: string; fecha: Fecha | null; etiquetaId: string | null; posicao: number }
+export interface EtapaGravada { nome: string; cor: string; fecha: Fecha | null; etiquetaId: string | null; gatilho: Gatilho | null; posicao: number }
 export type PlanoEtapas =
     | { ok: true; atualizar: (EtapaGravada & { id: string })[]; criar: EtapaGravada[]; remover: string[] }
     | { ok: false; mensagem: string };
@@ -104,7 +104,7 @@ export function planejarEtapas(atuais: readonly EtapaDto[], enviadas: readonly E
     const atualizar: (EtapaGravada & { id: string })[] = [];
     const criar: EtapaGravada[] = [];
     for (const [i, e] of enviadas.entries()) {
-        const base = { nome: e.nome, cor: e.cor ?? conhecidas.get(e.id ?? "")?.cor ?? COR_PADRAO_ETAPA, fecha: e.fecha ?? null, etiquetaId: e.etiquetaId ?? null, posicao: i };
+        const base = { nome: e.nome, cor: e.cor ?? conhecidas.get(e.id ?? "")?.cor ?? COR_PADRAO_ETAPA, fecha: e.fecha ?? null, etiquetaId: e.etiquetaId ?? null, gatilho: e.gatilho === undefined ? (conhecidas.get(e.id ?? "")?.gatilho ?? null) : e.gatilho, posicao: i };
         if (!e.id) { criar.push(base); continue; }
         if (!conhecidas.has(e.id)) return { ok: false, mensagem: "Etapa inexistente neste funil." };
         if (vistos.has(e.id)) return { ok: false, mensagem: "Etapa repetida na lista." };
@@ -119,6 +119,33 @@ export function planejarEtapas(atuais: readonly EtapaDto[], enviadas: readonly E
         remover.push(a.id);
     }
     return { ok: true, atualizar, criar, remover };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Regras por evento (P3): só AVANÇAM o negócio (etapa de posição maior) e só os abertos. Voltar é decisão de pessoa.
+// ---------------------------------------------------------------------------------------------
+
+export type EventoRegra = "cliente_respondeu" | "agendamento" | "venda";
+
+/** Etapa que o evento procura: a marcada com o gatilho, ou (venda) a primeira etapa que fecha como ganho. */
+export function etapaAlvo(etapas: readonly EtapaDto[], evento: EventoRegra): EtapaDto | null {
+    const ordenadas = [...etapas].sort((a, b) => a.posicao - b.posicao);
+    if (evento === "venda") return ordenadas.find((e) => e.fecha === "GANHO") ?? null;
+    const gatilho: Gatilho = evento === "agendamento" ? "agendado" : "conversa";
+    return ordenadas.find((e) => e.gatilho === gatilho) ?? null;
+}
+
+export function ehAvanco(etapas: readonly EtapaDto[], negocio: { etapaId: string; status: StatusNegocio }, alvo: EtapaDto): boolean {
+    if (negocio.status !== "ABERTO") return false;
+    const atual = etapas.find((e) => e.id === negocio.etapaId);
+    return !!atual && alvo.posicao > atual.posicao;
+}
+
+/** Evento de resultado (agenda/caixa) para a regra que ele aciona. Comparecimento e venda fecham; as demais agendam. */
+export function regraDoResultado(tipo: string): "agendamento" | "venda" | null {
+    if (tipo === "agendamento_solicitado" || tipo === "agendamento_confirmado") return "agendamento";
+    if (tipo === "comparecimento" || tipo === "venda") return "venda";
+    return null;
 }
 
 /** Etapa de entrada de um negócio novo: a primeira, por posição, que não fecha o negócio. */
