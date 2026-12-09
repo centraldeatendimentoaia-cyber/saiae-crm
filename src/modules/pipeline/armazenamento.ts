@@ -17,6 +17,7 @@ const incluirEtapas = { etapas: { orderBy: { posicao: "asc" as const } } };
 
 const LIMITE_LISTA = 2000;
 const TTL_REGRAS_MS = 30_000;
+const LIMITE_RELATORIO = 5000;
 const cacheRegras = new Map<string, { em: number; regras: RegrasDto }>();
 
 export const pipelineStore: PipelineStore = {
@@ -129,6 +130,44 @@ export const pipelineStore: PipelineStore = {
 
     async conversaPorChave(sessaoId, chave) {
         return (await prisma.conversa.findFirst({ where: { sessionId: sessaoId, chaveExterna: chave }, select: { id: true } }))?.id ?? null;
+    },
+
+    async negociosParaRelatorio(sessaoId, funilId, inicio, fim, responsavelId) {
+        const rows = await prisma.negocio.findMany({
+            where: {
+                sessionId: sessaoId, pipelineId: funilId, ...(responsavelId ? { responsavelId } : {}),
+                OR: [
+                    { criadoEm: { gte: inicio, lte: fim } },
+                    { fechadoEm: { gte: inicio, lte: fim } },
+                    { historico: { some: { criadoEm: { gte: inicio, lte: fim } } } },
+                    { status: "ABERTO" },
+                ],
+            },
+            select: {
+                id: true, etapaId: true, status: true, valorCentavos: true, motivoPerda: true, criadoEm: true, fechadoEm: true,
+                historico: { select: { paraEtapaId: true, ator: true, criadoEm: true }, orderBy: { criadoEm: "asc" } },
+            },
+            take: LIMITE_RELATORIO,
+        });
+        return rows.map(({ historico, ...n }) => ({ ...n, movimentos: historico }));
+    },
+
+    async registrarVenda(sessaoId, v) {
+        const sessao = await prisma.session.findUnique({ where: { id: sessaoId }, select: { userId: true, sessionId: true } });
+        if (!sessao) return;
+        const dedupKey = `venda:pipeline:${v.negocioId}`;
+        const dados = { valorCentavos: v.valorCentavos, ocorridoEm: v.ocorridoEm, contactKey: v.contactKey };
+        await prisma.resultEvent.upsert({
+            where: { userId_sessionId_dedupKey: { userId: sessao.userId, sessionId: sessao.sessionId, dedupKey } },
+            update: dados,
+            create: { userId: sessao.userId, sessionId: sessao.sessionId, tipo: "venda", confianca: "confirmado", fonte: "pipeline", refExterna: v.negocioId, dedupKey, ...dados },
+        });
+    },
+
+    async removerVenda(sessaoId, negocioId) {
+        const sessao = await prisma.session.findUnique({ where: { id: sessaoId }, select: { userId: true, sessionId: true } });
+        if (!sessao) return;
+        await prisma.resultEvent.deleteMany({ where: { userId: sessao.userId, sessionId: sessao.sessionId, dedupKey: `venda:pipeline:${negocioId}` } });
     },
 
     async nomeDaSessao(sessaoId) {

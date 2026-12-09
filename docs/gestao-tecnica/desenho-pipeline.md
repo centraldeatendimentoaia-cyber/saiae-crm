@@ -300,6 +300,26 @@ campos personalizados do negócio, e qualquer mudança no comportamento da IA se
     (trocar a etiqueta à mão na conversa move o negócio).
   - Não testado contra banco real: as consultas novas do armazenamento (`regras`, `negociosDaConversa`, `enviouAntes`).
     O `db:push` agora cria também `PipelineRegras` e a coluna `gatilho`.
+- **P4 implementada, atrás de `PIPELINE_ATIVO`:** relatório do pipeline em `/dashboard/pipeline/relatorio` (botão
+  "Relatório" na tela do pipeline), `GET /api/pipelines/[sessionId]/relatorio?de=&ate=[&pipelineId=][&formato=csv]`.
+  - **Números do período:** chegaram (negócios criados), agendaram (entraram na etapa com gatilho `agendado`), fecharam
+    (ganhos) com valor ganho, perdidos por motivo (sem diferenciar maiúsculas), mediana de dias até ganhar e, como foto
+    de hoje, negócios e valor em aberto por etapa. São **eventos do período, não coorte**: por isso não há percentual de
+    conversão (quem chegou antes e fechou agora conta em "fecharam").
+  - **Confiança explícita em cada número:** ação de pessoa no pipeline (`usuario:<id>`) é `confirmado`; regra automática
+    (`regra:<nome>`) é `inferido`; qualquer outro autor é `desconhecido`. A tela e o CSV sempre mostram as três colunas.
+  - Funil sem etapa com gatilho `agendado`: "Agendaram" aparece como **não configurado**, não como zero.
+  - **Visão:** quem não é o dono do número vê só os números dos próprios negócios e a tela avisa. Sem nome, telefone nem
+    texto de mensagem na resposta.
+  - **Entrega ao cliente:** exportar CSV (`;` e BOM, colunas de confiança separadas) e "Imprimir ou salvar em PDF"
+    (a tela esconde os controles na impressão).
+  - **Decisão pendente resolvida:** ganho feito **por pessoa** no pipeline passa a gravar um `ResultEvent` de venda
+    (`fonte = "pipeline"`, `confianca = confirmado`, `dedupKey = venda:pipeline:<negócio>`, valor do negócio, idempotente);
+    tirar o negócio do ganho remove o evento. Ganho por regra não grava (a regra já parte de um evento que existe), e
+    negócio sem conversa não grava. Falha ao espelhar só gera aviso. O painel de Resultados passa a contar essas vendas
+    (a leitura trata `pipeline` como fonte conferida, não como "importação antiga").
+  - **Fora desta entrega:** relatório com origem (anúncio, campanha) por negócio e tempo médio por etapa.
+  - Não testado contra banco real: `negociosParaRelatorio`, `registrarVenda` e `removerVenda`.
 
 ## Decisões do dono
 

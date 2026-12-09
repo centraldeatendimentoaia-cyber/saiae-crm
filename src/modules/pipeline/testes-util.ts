@@ -10,11 +10,12 @@ export function criarStoreFalso() {
         funis: [] as { id: string; sessionId: string; nome: string; padrao: boolean }[],
         etapas: [] as EtapaDto[],
         negocios: [] as NegocioDto[],
-        movimentos: [] as { negocioId: string; deEtapaId: string | null; paraEtapaId: string; ator: string }[],
+        movimentos: [] as { negocioId: string; deEtapaId: string | null; paraEtapaId: string; ator: string; criadoEm?: Date }[],
         conversas: [] as { id: string; sessionId: string; chave?: string }[],
         etiquetas: [] as { id: string; sessaoNome: string; nome: string }[],
         chatLabels: [] as { labelId: string; chatJid: string }[],
         regras: new Map<string, RegrasDto>(),
+        vendas: [] as { sessaoId: string; negocioId: string; contactKey: string; valorCentavos: number; ocorridoEm: Date }[],
         mensagensEnviadas: [] as { sessaoId: string; chave: string; em: Date }[],
         acessos: [] as { sessionId: string; usuarioId: string }[],
         donos: new Map<string, string>(), // sessionId -> userId
@@ -94,6 +95,17 @@ export function criarStoreFalso() {
         },
         async conversaDaSessao(sessaoId, conversaId) { return dados.conversas.some((c) => c.id === conversaId && c.sessionId === sessaoId); },
         async conversaPorChave(sessaoId, chave) { return dados.conversas.find((c) => c.sessionId === sessaoId && c.chave === chave)?.id ?? null; },
+        async negociosParaRelatorio(sessaoId, funilId, inicio, fim, responsavelId) {
+            return dados.negocios.filter((n) => n.sessionId === sessaoId && n.pipelineId === funilId && (!responsavelId || n.responsavelId === responsavelId)).map((n) => ({
+                id: n.id, etapaId: n.etapaId, status: n.status, valorCentavos: n.valorCentavos, motivoPerda: n.motivoPerda, criadoEm: n.criadoEm, fechadoEm: n.fechadoEm,
+                movimentos: dados.movimentos.filter((m) => m.negocioId === n.id).map((m) => ({ paraEtapaId: m.paraEtapaId, ator: m.ator, criadoEm: m.criadoEm ?? n.criadoEm })),
+            })).filter((n) => n.status === "ABERTO" || (n.criadoEm >= inicio && n.criadoEm <= fim) || (n.fechadoEm && n.fechadoEm >= inicio && n.fechadoEm <= fim) || n.movimentos.some((m) => m.criadoEm >= inicio && m.criadoEm <= fim));
+        },
+        async registrarVenda(sessaoId, v) {
+            dados.vendas = dados.vendas.filter((x) => !(x.sessaoId === sessaoId && x.negocioId === v.negocioId));
+            dados.vendas.push({ sessaoId, ...v });
+        },
+        async removerVenda(sessaoId, negocioId) { dados.vendas = dados.vendas.filter((x) => !(x.sessaoId === sessaoId && x.negocioId === negocioId)); },
         async nomeDaSessao(sessaoId) { return `nome-${sessaoId}`; },
         async regras(sessaoId) { return dados.regras.get(sessaoId) ?? { ...REGRAS_DESLIGADAS }; },
         async salvarRegras(sessaoId, d) { const r = { ...(dados.regras.get(sessaoId) ?? REGRAS_DESLIGADAS), ...d }; dados.regras.set(sessaoId, r); return r; },

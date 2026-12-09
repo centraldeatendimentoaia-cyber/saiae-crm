@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Kanban, Loader2, Plus, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { BarChart3, Kanban, Loader2, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SessionGuard } from "@/components/dashboard/session-guard";
@@ -122,6 +123,7 @@ export default function PipelinePage() {
                                     {funis.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
                                 </select>
                             )}
+                            <Button asChild variant="outline"><Link href="/dashboard/pipeline/relatorio"><BarChart3 className="mr-2 h-4 w-4" aria-hidden="true" />Relatório</Link></Button>
                             <RegrasDialogo sessionId={sessionId} />
                             <Button variant="outline" size="icon" onClick={() => carregar()} disabled={carregando} aria-label="Atualizar"><RefreshCw className={`h-4 w-4 ${carregando ? "animate-spin" : ""}`} aria-hidden="true" /></Button>
                             <Button onClick={() => setDialogo({ cartao: null })}><Plus className="mr-2 h-4 w-4" aria-hidden="true" />Novo negócio</Button>

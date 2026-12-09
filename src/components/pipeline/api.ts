@@ -1,4 +1,5 @@
 import type { CartaoNegocio } from "@/modules/pipeline/quadro";
+import type { RelatorioPipeline } from "@/modules/pipeline/relatorio";
 
 export interface EtapaFunil { id: string; nome: string; posicao: number; cor: string; fecha: "GANHO" | "PERDIDO" | null }
 export interface Funil { id: string; nome: string; padrao: boolean; etapas: EtapaFunil[] }
@@ -20,6 +21,10 @@ const base = (sessionId: string) => encodeURIComponent(sessionId);
 export interface Regras { contatoNovo: boolean; clienteRespondeu: boolean; agendamento: boolean; venda: boolean }
 export const lerRegras = (sid: string) => chamar<Regras>(`/api/pipelines/${base(sid)}/regras`);
 export const salvarRegras = (sid: string, d: Partial<Regras>) => chamar<Regras>(`/api/pipelines/${base(sid)}/regras`, { method: "PUT", body: JSON.stringify(d) });
+
+export interface RelatorioResposta { funil: { id: string; nome: string }; visaoTotal: boolean; periodo: { de: string; ate: string }; relatorio: RelatorioPipeline }
+export const buscarRelatorio = (sid: string, de: string, ate: string) => chamar<RelatorioResposta>(`/api/pipelines/${base(sid)}/relatorio?de=${de}&ate=${ate}`);
+export const urlCsvRelatorio = (sid: string, de: string, ate: string) => `/api/pipelines/${base(sid)}/relatorio?de=${de}&ate=${ate}&formato=csv`;
 
 export const listarFunis = (sid: string) => chamar<Funil[]>(`/api/pipelines/${base(sid)}`);
 export const criarFunil = (sid: string, nome: string) => chamar<Funil>(`/api/pipelines/${base(sid)}`, { method: "POST", body: JSON.stringify({ nome }) });

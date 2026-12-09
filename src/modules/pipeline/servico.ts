@@ -1,4 +1,5 @@
 import { logger } from "@/lib/logger";
+import { consolidarPipeline, type NegocioRelatorio, type RelatorioPipeline } from "./relatorio";
 import {
     ETAPAS_PADRAO, atorUsuario, decidirMovimento, etapaInicial, etiquetaRepetida, etiquetasParaTrocar, planejarEtapas, podeAgirNoNegocio, reposicionar, type EtapaGravada,
 } from "./regras";
@@ -68,6 +69,11 @@ export interface PipelineStore {
     etiquetasDaSessao(sessaoNome: string, ids: string[]): Promise<string[]>;
     /** Cria (ou reaproveita, pelo nome) etiquetas da sessão e devolve os ids na mesma ordem. */
     nomeDaSessao(sessaoId: string): Promise<string | null>;
+    /** Espelha o ganho como `ResultEvent` de venda (idempotente por negócio). Só o painel de Resultados lê. */
+    registrarVenda(sessaoId: string, venda: { negocioId: string; contactKey: string; valorCentavos: number; ocorridoEm: Date }): Promise<void>;
+    removerVenda(sessaoId: string, negocioId: string): Promise<void>;
+    /** Negócios do funil com o histórico, para o relatório: os mexidos no período e os abertos hoje (filtrados por `responsavelId` se vier). */
+    negociosParaRelatorio(sessaoId: string, funilId: string, inicio: Date, fim: Date, responsavelId?: string): Promise<NegocioRelatorio[]>;
     regras(sessaoId: string): Promise<RegrasDto>;
     salvarRegras(sessaoId: string, dados: Partial<RegrasDto>): Promise<RegrasDto>;
     negociosDaConversa(sessaoId: string, conversaId: string): Promise<NegocioDto[]>;
@@ -154,6 +160,21 @@ export async function atualizarFunil(c: Contexto, funilId: string, dados: { nome
         }
     }
     return ok(atual);
+}
+
+/**
+ * Mantém o painel de Resultados em dia: ganho feito por PESSOA vira um evento de venda (confirmado) do contato; sair do
+ * ganho remove o evento. Espelho, como a etiqueta: falha só vira aviso e nunca desfaz o movimento.
+ */
+async function sincronizarVenda(c: Contexto, statusAntes: StatusNegocio, depois: NegocioDto, porPessoa: boolean): Promise<void> {
+    try {
+        if (statusAntes === "GANHO" && depois.status !== "GANHO") await c.store.removerVenda(c.sessaoId, depois.id);
+        if (depois.status !== "GANHO" || statusAntes === "GANHO" || !porPessoa || !depois.conversaId) return;
+        const chave = await c.store.chaveDaConversa(c.sessaoId, depois.conversaId);
+        if (chave) await c.store.registrarVenda(c.sessaoId, { negocioId: depois.id, contactKey: chave, valorCentavos: depois.valorCentavos, ocorridoEm: depois.fechadoEm ?? new Date() });
+    } catch (e) {
+        logger.warn("Pipeline", `Não consegui espelhar a venda nos resultados (negócio ${depois.id}): ${e instanceof Error ? e.message : "erro"}`);
+    }
 }
 
 /**
@@ -292,6 +313,7 @@ export async function moverNegocio(c: Contexto, negocioId: string, entrada: Move
     }
 
     const naColuna = await c.store.idsDaEtapa(c.sessaoId, destino.id);
+    const statusAntes = negocio.status; // o armazenamento pode devolver o mesmo objeto, já alterado
     const movido = await c.store.gravarMovimento({
         sessionId: c.sessaoId,
         negocioId,
@@ -303,7 +325,10 @@ export async function moverNegocio(c: Contexto, negocioId: string, entrada: Move
         motivoPerda: decisao.motivoPerda,
         ator: atorUsuario(c.visao.usuarioId),
     });
-    if (!mesmaEtapa) await sincronizarEtiqueta(c, funil, movido);
+    if (!mesmaEtapa) {
+        await sincronizarEtiqueta(c, funil, movido);
+        await sincronizarVenda(c, statusAntes, movido, true);
+    }
     return ok(movido);
 }
 
@@ -329,6 +354,7 @@ export async function moverPorRegra(c: Contexto, funil: FunilDto, negocio: Negoc
     const decisao = decidirMovimento(destino, negocio, null, c.agora?.() ?? new Date());
     if (!decisao.ok) return false;
     const naColuna = await c.store.idsDaEtapa(c.sessaoId, destino.id);
+    const statusAntes = negocio.status;
     const movido = await c.store.gravarMovimento({
         sessionId: c.sessaoId,
         negocioId: negocio.id,
@@ -341,5 +367,27 @@ export async function moverPorRegra(c: Contexto, funil: FunilDto, negocio: Negoc
         ator: `regra:${regra}`,
     });
     await sincronizarEtiqueta(c, funil, movido);
+    // Regra de venda parte de um evento que já existe no painel: não duplica. Outras regras nunca ganham sozinhas.
+    await sincronizarVenda(c, statusAntes, movido, false);
     return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Relatório de resultado (P4)
+// ---------------------------------------------------------------------------------------------
+
+export interface RelatorioPronto { funil: { id: string; nome: string }; visaoTotal: boolean; periodo: { inicio: Date; fim: Date }; relatorio: RelatorioPipeline }
+
+/** Quem não vê tudo recebe só os números dos próprios negócios (`visaoTotal: false` avisa a tela). */
+export async function gerarRelatorio(c: Contexto, inicio: Date, fim: Date, pipelineId?: string): Promise<Resultado<RelatorioPronto>> {
+    const funis = await c.store.listarFunis(c.sessaoId);
+    const funil = pipelineId ? funis.find((f) => f.id === pipelineId) : (funis.find((f) => f.padrao) ?? funis[0]);
+    if (!funil) return falha(pipelineId ? 404 : 400, pipelineId ? "Funil não encontrado." : "Este número ainda não tem funil.");
+    const negocios = await c.store.negociosParaRelatorio(c.sessaoId, funil.id, inicio, fim, c.visao.todos ? undefined : c.visao.usuarioId);
+    return ok({
+        funil: { id: funil.id, nome: funil.nome },
+        visaoTotal: c.visao.todos,
+        periodo: { inicio, fim },
+        relatorio: consolidarPipeline(funil.etapas.map((e) => ({ id: e.id, nome: e.nome, posicao: e.posicao, fecha: e.fecha, gatilho: e.gatilho ?? null, cor: e.cor })), negocios, inicio, fim),
+    });
 }

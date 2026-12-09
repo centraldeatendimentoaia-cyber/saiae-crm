@@ -69,7 +69,7 @@ export async function carregarEventos(sessao: SessaoAlvo, inicio: Date, fim: Dat
     for (const i of importados) {
         // Registros sem lote (gravados antes do campo importacaoId) foram marcados "confirmado" sem declaração de conferência: tratados como inferidos.
         const conf = (["confirmado", "inferido", "desconhecido"].includes(i.confianca) ? i.confianca : "desconhecido") as Confianca;
-        const semLote = i.importacaoId === null && conf === "confirmado";
+        const semLote = i.importacaoId === null && conf === "confirmado" && i.fonte !== "pipeline"; // venda do pipeline não tem lote, mas a fonte é conferida (ação de pessoa)
         add(i.tipo as TipoEvento, i.contactKey, i.ocorridoEm, semLote ? "inferido" : conf, i.fonte, { valorCentavos: i.valorCentavos, ...(semLote ? { regra: "importação antiga sem declaração de conferência" } : {}) });
     }
     return { eventos, importadosSemConversa: [...importadosJids].filter((j) => !comConversa.has(j)).length };
