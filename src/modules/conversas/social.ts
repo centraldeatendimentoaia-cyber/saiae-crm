@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { isOptOutText } from "@/lib/optout";
 import { cortarTexto } from "./armazenamento";
 
 /**
@@ -7,7 +8,7 @@ import { cortarTexto } from "./armazenamento";
  * pode somar não lida de novo. Tudo é best effort e quem chama não deve deixar uma falha daqui afetar as automações.
  */
 
-export type SocialConversaDb = Pick<PrismaClient, "socialAccount" | "conversa" | "conversaMensagem">;
+export type SocialConversaDb = Pick<PrismaClient, "socialAccount" | "conversa" | "conversaMensagem" | "optOut">;
 
 export type CanalSocial = "instagram" | "messenger";
 
@@ -51,6 +52,8 @@ export async function registrarDmSocial(db: SocialConversaDb, ev: DmRecebida): P
             throw e;
         }
         novas++;
+        // "SAIR"/"PARAR" vale mesmo sem automação ligada: depois disso a caixa não responde a essa pessoa.
+        if (isOptOutText(ev.texto)) await db.optOut.upsert({ where: { sessionId_phoneKey: { sessionId: `social:${conta.id}`, phoneKey: ev.remetenteId } }, create: { sessionId: `social:${conta.id}`, phoneKey: ev.remetenteId, jid: ev.remetenteId }, update: {} });
         // O resumo só avança no tempo; a não lida soma sempre (a mensagem é nova, mesmo que fora de ordem).
         await db.conversa.updateMany({
             where: { id: conversaId, ultimaMensagemEm: { lte: quando } },

@@ -203,7 +203,15 @@ Só a fundação, sem tela e sem envio. Atrás da flag `CONVERSAS_SOCIAL` (padr�
   `POST /api/conversas-sociais/:id/lida`. Cada consulta passa por `contasVisiveis`/`podeVerConta` (`social-lista.ts`);
   conversa fora da visão responde 404, igual a inexistente. A tela nunca foi aberta num navegador, e o item do menu
   aparece mesmo com a flag desligada (a página avisa que não está ativada).
-- **Fora desta etapa:** responder (janela de 24 h, opt-out), comentário, mídia, eco de mensagem enviada pelo app da
+- **Resposta manual:** `POST /api/conversas-sociais/:id/responder { texto }` (campo na tela). Barreiras antes de falar
+  com a Meta, nesta ordem: acesso à conta (STAFF atribuído pode responder), opt-out da pessoa (404/409 sem enviar) e
+  janela de 24 h (`janelaAte`). O envio é o `enviarTextoSocial` das automações (limite de texto: 1000 bytes no
+  Instagram, 2000 caracteres no Messenger; erros classificados). A resposta só é gravada se a Meta aceitou; em dúvida
+  (rede, 5xx) nada é gravado nem reenviado e a mensagem pede para conferir na conta. Se gravar falhar depois do envio,
+  continua sendo sucesso. "SAIR"/"PARAR" recebido agora grava o opt-out mesmo sem automação ligada. Sem trava contra
+  duplo clique no servidor (o botão fica desabilitado durante o envio). **Nunca testado com a Meta**: usar só conta de
+  teste.
+- **Fora desta etapa:** comentário, mídia, eco de mensagem enviada pelo app da
   Meta, nome e foto do contato, lista com filtro por canal e conta, negócio a partir de conversa social, tela de
   atribuição. **Não testado contra MySQL nem contra a Meta real.**
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, MessageCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ConversaSocialDto, MensagemSocialDto } from "@/modules/conversas/social-lista";
 
@@ -36,6 +37,9 @@ export default function CaixaSocialPage() {
     const [mensagens, setMensagens] = useState<MensagemSocialDto[]>([]);
     const [carregandoMsgs, setCarregandoMsgs] = useState(false);
     const [agora, setAgora] = useState(() => Date.now());
+    const [texto, setTexto] = useState("");
+    const [enviando, setEnviando] = useState(false);
+    const [erroEnvio, setErroEnvio] = useState<string | null>(null);
 
     const query = useCallback((antes?: string) => {
         const p = new URLSearchParams();
@@ -65,6 +69,8 @@ export default function CaixaSocialPage() {
 
     const abrir = async (c: ConversaSocialDto) => {
         setAberta(c);
+        setTexto("");
+        setErroEnvio(null);
         setMensagens([]);
         setCarregandoMsgs(true);
         const r = await pegar<{ mensagens: MensagemSocialDto[] }>(`/api/conversas-sociais/${encodeURIComponent(c.id)}/mensagens`);
@@ -74,6 +80,23 @@ export default function CaixaSocialPage() {
             void pegar(`/api/conversas-sociais/${encodeURIComponent(c.id)}/lida`, { method: "POST" });
             setConversas((atual) => atual.map((x) => (x.id === c.id ? { ...x, naoLidas: 0 } : x)));
         }
+    };
+
+    const enviar = async () => {
+        if (!aberta || enviando || !texto.trim()) return;
+        setEnviando(true);
+        setErroEnvio(null);
+        const r = await pegar<MensagemSocialDto>(`/api/conversas-sociais/${encodeURIComponent(aberta.id)}/responder`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ texto }),
+        });
+        setEnviando(false);
+        if (!r.ok) { setErroEnvio(r.mensagem); return; }
+        setMensagens((atual) => [...atual, r.dados]);
+        setTexto("");
+        const resumo = { ultimaTexto: r.dados.texto, ultimaDirecao: "out", ultimaMensagemEm: r.dados.ocorridoEm, naoLidas: 0 };
+        setConversas((atual) => atual.map((x) => (x.id === aberta.id ? { ...x, ...resumo } : x)));
     };
 
     const contas = useMemo(() => {
@@ -89,7 +112,7 @@ export default function CaixaSocialPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 className="flex items-center gap-2 text-xl font-bold sm:text-2xl"><MessageCircle className="h-5 w-5 sm:h-6 sm:w-6" /> Instagram e Messenger</h1>
-                    <p className="text-sm text-muted-foreground">Mensagens recebidas nas contas que você pode ver. Por enquanto só leitura.</p>
+                    <p className="text-sm text-muted-foreground">Mensagens das contas que você pode ver. Responda dentro da janela de 24 h.</p>
                 </div>
                 <div className="flex items-center gap-2">
                     {(contas.length > 1 || contaId !== "todas") && (
@@ -156,6 +179,17 @@ export default function CaixaSocialPage() {
                                         </li>
                                     ))}
                                 </ul>
+                            )}
+                            {janelaAberta(aberta, agora) ? (
+                                <div className="space-y-2 border-t pt-3">
+                                    <Textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={3} maxLength={aberta.canal === "instagram" ? 330 : 2000} placeholder="Escreva a resposta" disabled={enviando} />
+                                    {erroEnvio && <p className="text-sm text-destructive">{erroEnvio}</p>}
+                                    <div className="flex justify-end">
+                                        <Button size="sm" onClick={() => void enviar()} disabled={enviando || !texto.trim()}>{enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Enviar"}</Button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <p className="border-t pt-3 text-sm text-muted-foreground">Não dá para responder: a janela de 24 h fechou. Quando a pessoa escrever de novo, o campo volta.</p>
                             )}
                         </div>
                     )}

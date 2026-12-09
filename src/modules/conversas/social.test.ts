@@ -10,6 +10,7 @@ const dup = () => Object.assign(new Error("dup"), { code: "P2002" });
 function banco(contas: Conta[]) {
     const convs: Conv[] = [];
     const msgs: { conversaId: string; idExterno: string; texto: string | null }[] = [];
+    const optouts: { sessionId: string; phoneKey: string }[] = [];
     let seq = 0;
     const db = {
         socialAccount: { findMany: async ({ where }: { where: Partial<Conta> }) => contas.filter((c) => Object.entries(where).every(([k, v]) => (c as unknown as Record<string, unknown>)[k] === v)) },
@@ -43,7 +44,8 @@ function banco(contas: Conta[]) {
             },
         },
     };
-    return { db: db as unknown as SocialConversaDb, convs, msgs };
+    const dbCompleto = { ...db, optOut: { upsert: async ({ create }: { create: { sessionId: string; phoneKey: string } }) => { if (!optouts.some((o) => o.sessionId === create.sessionId && o.phoneKey === create.phoneKey)) optouts.push(create); return create; } } };
+    return { db: dbCompleto as unknown as SocialConversaDb, convs, msgs, optouts };
 }
 
 const dm = (o: Partial<DmRecebida> = {}): DmRecebida => ({ canal: "instagram", contaExternaId: "ig1", remetenteId: "cliente1", mid: "m1", texto: "Oi, quero agendar", emMs: Date.UTC(2026, 11, 1, 12), ...o });
@@ -78,6 +80,14 @@ describe("registrarDmSocial", () => {
         const { db, convs } = banco([conta({ id: "p1", provider: "facebook", externalId: "pag1" }), conta({ id: "c1" })]);
         await registrarDmSocial(db, dm({ canal: "messenger", contaExternaId: "pag1" }));
         expect(convs.map((c) => c.contaSocialId)).toEqual(["p1"]);
+    });
+
+    it("SAIR grava o opt-out da conta e da pessoa; texto comum não", async () => {
+        const { db, optouts } = banco([conta()]);
+        await registrarDmSocial(db, dm({ mid: "m1", texto: "oi" }));
+        expect(optouts).toEqual([]);
+        await registrarDmSocial(db, dm({ mid: "m2", texto: "Sair." }));
+        expect(optouts).toEqual([expect.objectContaining({ sessionId: "social:c1", phoneKey: "cliente1" })]);
     });
 
     it("conta desconhecida não grava nada", async () => {
