@@ -96,7 +96,7 @@ describe("registrarMensagem", () => {
         expect(linhas).toHaveLength(0);
     });
     it("erro do banco que não é chave duplicada sobe para quem chamou tratar", async () => {
-        const db = { conversa: { create: async () => { throw new Error("banco fora"); } } } as unknown as ConversaDb;
+        const db = { conversa: { findUnique: async () => null, create: async () => { throw new Error("banco fora"); } } } as unknown as ConversaDb;
         await expect(registrarMensagem(db, ev())).rejects.toThrow("banco fora");
     });
 });
@@ -160,5 +160,16 @@ describe("limparTextoAntigo", () => {
         const { db, linhas } = bancoFalso([linha({ id: "a", ultimaMensagemEm: t(1) }), linha({ id: "b", chaveExterna: LID, ultimaMensagemEm: t(30) })]);
         expect(await limparTextoAntigo(db, t(10))).toBe(1);
         expect(linhas.map((l) => l.ultimaTexto)).toEqual([null, "oi"]);
+    });
+});
+
+describe("sem erro de chave duplicada no dia a dia", () => {
+    it("conversa que já existe não tenta criar (o banco não recebe uma criação que vai falhar)", async () => {
+        const { db } = bancoFalso([linha({})]);
+        let criacoes = 0;
+        const original = db.conversa.create.bind(db.conversa);
+        (db.conversa as unknown as { create: unknown }).create = async (a: never) => { criacoes++; return original(a); };
+        await registrarMensagem(db, ev({ timestamp: t(3) }));
+        expect(criacoes).toBe(0);
     });
 });

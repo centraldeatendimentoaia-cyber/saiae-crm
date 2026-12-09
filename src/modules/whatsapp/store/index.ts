@@ -41,6 +41,14 @@ export const bindSessionStore = (sock: WASocket, sessionId: string, io: Server |
             io?.to(sessionId).emit('message.upsert', { messages, type });
         }
 
+        // Diagnóstico do recebimento: uma linha por mensagem, SEM texto e com o número mascarado. Mostra se a mensagem
+        // chegou ao sistema (o log de nível debug acima fica oculto em produção).
+        for (const m of messages) {
+            const jid = m.key.remoteJid ?? "";
+            const [id, dominio = ""] = jid.split("@");
+            logger.info("Recebimento", `${sessionId} ${type} ${m.key.fromMe ? "enviada" : "recebida"} ${dominio} ...${id.slice(-4)} ${m.message ? Object.keys(m.message)[0] : "sem-conteudo"}`);
+        }
+
         // Ensure we have the database session ID
         if (!dbSessionId) {
             const session = await prisma.session.findUnique({ where: { sessionId }, select: { id: true } });

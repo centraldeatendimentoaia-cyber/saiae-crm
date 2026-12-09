@@ -45,6 +45,10 @@ export function resumoDaMensagem(ev: EventoMensagem) {
     };
 }
 
+async function existeConversa(db: ConversaDb, sessionId: string, chave: string): Promise<boolean> {
+    return (await db.conversa.findUnique({ where: { sessionId_chaveExterna: { sessionId, chaveExterna: chave } }, select: { id: true } })) !== null;
+}
+
 const ehChaveDuplicada = (e: unknown) => typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
 
 /**
@@ -57,13 +61,18 @@ const ehChaveDuplicada = (e: unknown) => typeof e === "object" && e !== null && 
 export async function registrarMensagem(db: ConversaDb, ev: EventoMensagem): Promise<void> {
     if (deveIgnorarJid(ev.chave)) return;
     const resumo = resumoDaMensagem(ev);
-    try {
-        await db.conversa.create({
-            data: { canal: "whatsapp", sessionId: ev.sessionId, chaveExterna: ev.chave, ...resumo, naoLidas: ev.aoVivo && !ev.fromMe ? 1 : 0 },
-        });
-        return;
-    } catch (e) {
-        if (!ehChaveDuplicada(e)) throw e;
+    // Só cria se não existe: criar às cegas fazia o banco recusar a cada mensagem de conversa antiga, e o Prisma
+    // registra essa recusa como erro no log mesmo com o código tratando. A corrida entre duas mensagens simultâneas
+    // continua coberta pelo P2002 abaixo.
+    if (!(await existeConversa(db, ev.sessionId, ev.chave))) {
+        try {
+            await db.conversa.create({
+                data: { canal: "whatsapp", sessionId: ev.sessionId, chaveExterna: ev.chave, ...resumo, naoLidas: ev.aoVivo && !ev.fromMe ? 1 : 0 },
+            });
+            return;
+        } catch (e) {
+            if (!ehChaveDuplicada(e)) throw e;
+        }
     }
     await db.conversa.updateMany({
         where: { sessionId: ev.sessionId, chaveExterna: ev.chave, ultimaMensagemEm: { lte: ev.timestamp } },
@@ -84,11 +93,13 @@ export async function gravarResumoCompleto(
     naoLidas: number,
 ): Promise<boolean> {
     if (deveIgnorarJid(chave)) return false;
-    try {
-        await db.conversa.create({ data: { canal: "whatsapp", sessionId, chaveExterna: chave, ...resumo, naoLidas } });
-        return true;
-    } catch (e) {
-        if (!ehChaveDuplicada(e)) throw e;
+    if (!(await existeConversa(db, sessionId, chave))) {
+        try {
+            await db.conversa.create({ data: { canal: "whatsapp", sessionId, chaveExterna: chave, ...resumo, naoLidas } });
+            return true;
+        } catch (e) {
+            if (!ehChaveDuplicada(e)) throw e;
+        }
     }
     const r = await db.conversa.updateMany({
         where: { sessionId, chaveExterna: chave, ultimaMensagemEm: { lte: resumo.ultimaMensagemEm } },

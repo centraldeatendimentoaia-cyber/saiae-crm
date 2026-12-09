@@ -12,6 +12,8 @@ function dbFalso() {
     const atualizadas: Record<string, unknown>[] = [];
     const db = {
         conversa: {
+            findUnique: async ({ where }: { where: { sessionId_chaveExterna: { chaveExterna: string } } }) =>
+                criadas.some((c) => c.chaveExterna === where.sessionId_chaveExterna.chaveExterna) ? { id: "x" } : null,
             create: async ({ data }: { data: Record<string, unknown> }) => {
                 if (criadas.some((c) => c.chaveExterna === data.chaveExterna)) throw Object.assign(new Error("dup"), { code: "P2002" });
                 criadas.push(data);
