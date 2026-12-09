@@ -4,8 +4,13 @@ Tudo o que foi feito nas fases A a D e P1 a P5 está no código, **desligado por
 ambiente de teste primeiro. Regras de ouro: uma flag por vez, conferir antes de seguir, nunca mensagem real de teste
 (usar número e conta de teste) e `db:push` só em banco que você autorizou.
 
-Estado de referência: commits locais até `dcfa108`, não publicados. Código, testes (unitários, com banco simulado) e
-tipos passam; **nenhuma tela foi aberta, nenhuma consulta rodou em MySQL real e nada foi testado com a Meta**.
+Estado de referência: tudo publicado na `main` (`0b5a530`). Código, testes (unitários, com banco simulado) e tipos
+passam; **nenhuma tela foi aberta, nenhuma consulta rodou em MySQL real e nada foi testado com a Meta**.
+
+**O deploy aplica o schema sozinho.** O `CMD` do `Dockerfile` roda `npx prisma db push` toda vez que o container sobe
+(Railway, ver `DEPLOY-RAILWAY.md`). Se a `main` está ligada ao Railway, o push já criou as tabelas e colunas novas no
+banco desse ambiente, sem backup prévio. Por isso a etapa 1 abaixo virou **conferência**, não execução. Para um banco
+de teste fora do Railway, o `db:push` manual continua valendo (etapa 1, caminho B).
 
 ## Flags e o que cada uma liga
 
@@ -22,21 +27,36 @@ para a data de entrada em produção antes de subir, ou conversas antigas aparec
 
 ## Etapa 0: ambiente de teste
 
-1. Banco MySQL de teste, cópia ou vazio, **nunca o de produção**. Aponte `DATABASE_URL` para ele.
+1. O ideal é um ambiente separado de produção (outro serviço no Railway com MySQL próprio, ou banco local), com
+   `DATABASE_URL` apontando para ele. Se só existe produção, as flags são por ambiente e valem para todos: teste só com
+   número e conta de teste e avance uma flag por vez, sabendo que usuários reais passam a ver a tela ligada.
 2. Pelo menos uma sessão de WhatsApp de teste (número que não é de cliente). Para a caixa social: uma conta Instagram ou
    Página de teste ligada em Redes Sociais > Contas.
 3. Confirme o destino: `echo` da `DATABASE_URL` sem expor a senha (host e nome do banco) antes de qualquer comando abaixo.
 
-## Etapa 1: schema
+## Etapa 1: schema (conferir; o deploy já deve ter aplicado)
 
+**Caminho A: ambiente no Railway (o deploy roda `prisma db push` ao subir).**
+1. No painel, o deploy mais recente está "Active"? No log de início, procure `prisma db push` e confirme que terminou
+   sem erro ("Your database is now in sync").
+2. Se o deploy falhou ou ficou reiniciando, leia o erro do `db push` antes de qualquer coisa: o Prisma recusa mudança
+   que apagaria dados, e as mudanças desta entrega só acrescentam. Se não for possível resolver na hora, faça o
+   rollback para o deploy anterior no painel (as tabelas novas, se criadas, ficam sem causar dano).
+3. Sem o serviço de backup diário descrito no `DEPLOY-RAILWAY.md`, tire um dump do MySQL **agora**, antes de ligar
+   qualquer flag.
+4. Procure no log por `Conversas ... falhou`: se aparece, a tabela `Conversa` não existe e o `db push` não passou.
+5. Confirme que o WhatsApp reconectou e as sessões seguem conectadas.
+
+**Caminho B: banco de teste fora do Railway (nada aplicou o schema).**
 ```powershell
 npm run db:push
 ```
+Confira o host e o nome do banco antes. Confira no log do Prisma que **nenhuma coluna ou tabela existente será
+apagada**; se aparecer aviso de perda de dados, pare.
 
-Só acrescenta tabelas e colunas (`Conversa`, `ConversaMensagem`, `SocialAccountAccess`, tabelas do pipeline,
-`PipelineRegras`, `SugestaoNegocio`, colunas `gatilho` e `ia`). Confira no log do Prisma que **nenhuma coluna ou tabela
-existente será apagada**; se aparecer aviso de perda de dados, pare. Conferir: app sobe normalmente com as flags ainda
-desligadas e o WhatsApp continua recebendo e enviando.
+Em qualquer caminho, o que o schema acrescenta: `Conversa`, `ConversaMensagem`, `SocialAccountAccess`, tabelas do
+pipeline, `PipelineRegras`, `SugestaoNegocio` e as colunas `gatilho` e `ia`. Conferir: app no ar com as flags ainda
+desligadas e o WhatsApp recebendo e enviando.
 
 ## Etapa 2: lista de conversas unificada (WhatsApp)
 
@@ -91,8 +111,9 @@ desligadas e o WhatsApp continua recebendo e enviando.
 ## Antes de publicar para clientes
 
 - Rodar `npx prisma generate && npm run typecheck && npm test` no commit que vai subir.
-- Combinar a ordem: `db:push` em produção (com backup do banco), depois o deploy, depois **uma flag por dia**, na ordem
-  das etapas acima, começando por um único número piloto.
+- Confirmar que o schema já está aplicado em produção (etapa 1, caminho A) e que existe backup recente do banco. Depois,
+  **uma flag por dia**, na ordem das etapas acima, começando por um único número piloto. Para ligar uma flag no
+  Railway: Variables do serviço `app`, valor exato `true`, e o redeploy reinicia o app.
 - Ajustar `UNREAD_BASELINE` para a data da virada.
 - Definir quem acompanha o log nas primeiras horas: procure por `Conversas`, `Pipeline` e `SocialWebhook` (avisos
   de falha ao registrar aparecem no máximo uma vez por minuto).
