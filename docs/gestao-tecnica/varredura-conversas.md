@@ -196,8 +196,13 @@ Só a fundação, sem tela e sem envio. Atrás da flag `CONVERSAS_SOCIAL` (padr�
   conversa em cada. Nunca lança: falha só gera aviso no log.
 - **Acesso (`social-acesso.ts`):** dono da conta e SUPERADMIN veem tudo; STAFF só vê as contas atribuídas. Atribuir e
   retirar: `GET/POST/DELETE /api/social/accounts/:id/access` (só o dono ou SUPERADMIN; conta alheia responde 404).
-  **Ainda não há consumidor:** nenhuma lista, envio ou rota do pipeline consulta `contasVisiveis`/`podeVerConta`
-  ainda; entra junto com a tela.
+  O envio e as rotas do pipeline ainda não consultam essa regra.
+- **Lista (somente leitura):** tela `/dashboard/caixa-social` (menu "Instagram e Messenger") com filtro por conta,
+  não lidas, aviso da janela de 24 h e painel de mensagens. Rotas, todas atrás de `CONVERSAS_SOCIAL` e de login:
+  `GET /api/conversas-sociais` (cursor `antes`), `GET /api/conversas-sociais/:id/mensagens`,
+  `POST /api/conversas-sociais/:id/lida`. Cada consulta passa por `contasVisiveis`/`podeVerConta` (`social-lista.ts`);
+  conversa fora da visão responde 404, igual a inexistente. A tela nunca foi aberta num navegador, e o item do menu
+  aparece mesmo com a flag desligada (a página avisa que não está ativada).
 - **Fora desta etapa:** responder (janela de 24 h, opt-out), comentário, mídia, eco de mensagem enviada pelo app da
   Meta, nome e foto do contato, lista com filtro por canal e conta, negócio a partir de conversa social, tela de
   atribuição. **Não testado contra MySQL nem contra a Meta real.**

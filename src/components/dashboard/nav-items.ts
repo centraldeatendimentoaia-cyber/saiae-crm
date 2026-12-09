@@ -26,6 +26,7 @@ import {
     CreditCard,
     BarChart3,
     Kanban,
+    MessageCircle,
     Target,
     GraduationCap,
     Workflow,
@@ -60,6 +61,7 @@ export const navGroups: NavGroup[] = [
         label: "Mensagens",
         items: [
             { href: "/dashboard/chat", label: "Conversas", icon: MessageSquare },
+            { href: "/dashboard/caixa-social", label: "Instagram e Messenger", icon: MessageCircle },
             { href: "/dashboard/pipeline", label: "Pipeline", icon: Kanban },
             { href: "/dashboard/broadcast", label: "Disparo", icon: Megaphone },
             { href: "/dashboard/metricas", label: "Métricas de atendimento", icon: BarChart3 },
