@@ -38,6 +38,7 @@ Este CRM nasceu de um projeto open source de gateway WhatsApp (Baileys + Next.js
 | :--- | :--- |
 | [auditoria-crm.md](./auditoria-crm.md) | Diagnóstico do app (2026-10-15): menu, dívida técnica e lista priorizada de melhorias. |
 | [diagnostico-respostas-automaticas.md](./diagnostico-respostas-automaticas.md) | Leitura do caminho das respostas automáticas do WhatsApp, causas candidatas e roteiro de teste no staging. |
+| [roteiro-ativacao.md](./gestao-tecnica/roteiro-ativacao.md) | Roteiro por etapas para ligar conversas unificadas, pipeline e caixa de Instagram/Messenger, com conferências e como desligar. |
 | [quality.md](./quality.md) | Comandos de verificação (tipos, testes, lint, build) e baseline de qualidade. |
 | [setup.md](./setup.md) | Adoção do Vibe Coding Toolkit: revisão usada, decisões e pendências. |
 
