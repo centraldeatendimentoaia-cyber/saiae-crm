@@ -224,9 +224,9 @@ Só a fundação, sem tela e sem envio. Atrás da flag `CONVERSAS_SOCIAL` (padr�
   usuário, que precisa ter conta no CRM; chips para retirar). Aparece só para o dono da conta e o SUPERADMIN. Retirar
   o acesso tira a conta da lista do STAFF na hora, mas não apaga os negócios que ele já criou (ficam com ele como
   responsável).
-- **Fora desta etapa:** comentário, mídia, eco de mensagem enviada pelo app da
-  Meta, nome e foto do contato, lista com filtro por canal e conta, negócio a partir de conversa social, tela de
-  atribuição. **Não testado contra MySQL nem contra a Meta real.**
+- **Fora desta etapa:** comentário, mídia, eco de mensagem enviada pelo app da Meta, nome e foto do contato e a
+  conversa social dentro da lista unificada do WhatsApp (hoje é uma tela à parte). **Não testado contra MySQL nem
+  contra a Meta real.**
 
 A e B corrigem o que você vê hoje. C é o alicerce do pipeline e do multicanal: o pipeline aponta para `Conversa`, então
 **C vem antes de P1**. Se for preciso entregar algo ao cliente antes de C ficar pronta, P1 pode apontar para `Contact`
