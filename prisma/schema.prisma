@@ -60,6 +60,7 @@ model User {
   webhooks            Webhook[]
   notifications       Notification[]
   sessionAccesses     SessionAccess[]
+  socialAccesses      SocialAccountAccess[]
   usageCounters       UsageCounter[]
   passwordResets      PasswordReset[]
   stripeSubscriptions StripeSubscription[]
@@ -534,8 +535,27 @@ model SocialAccount {
   postingTimes String? @db.Text // JSON string[] com horários sugeridos, ex.: ["09:00","12:00"]
   createdAt   DateTime @default(now())
 
+  conversas Conversa[]
+  acessos   SocialAccountAccess[]
+
   @@unique([userId, provider, externalId])
   @@index([userId])
+}
+
+/// Atribuição de uma conta Instagram/Página a um usuário STAFF (fase D). O dono da conta e o SUPERADMIN veem tudo;
+/// STAFF só vê conversas das contas atribuídas aqui. Mesmo molde de `SessionAccess`.
+model SocialAccountAccess {
+  id        String   @id @default(cuid())
+  accountId String
+  userId    String
+  createdAt DateTime @default(now())
+
+  account SocialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, userId])
+  @@index([userId])
+  @@index([accountId])
 }
 
 // Postagem/Story agendado
@@ -1099,11 +1119,38 @@ model Conversa {
   criadoEm         DateTime @default(now())
   atualizadoEm     DateTime @updatedAt
 
-  session  Session?  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  negocios Negocio[]
+  // Fase D: Instagram/Messenger. `sessionId` fica nulo e a conversa pertence a uma conta social.
+  contaSocialId String?
+  nome          String?
+  janelaAte     DateTime? // fim da janela de 24 h para responder (Meta); nulo no WhatsApp
+
+  session     Session?           @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  contaSocial SocialAccount?     @relation(fields: [contaSocialId], references: [id], onDelete: Cascade)
+  negocios    Negocio[]
+  mensagens   ConversaMensagem[]
 
   @@unique([sessionId, chaveExterna])
+  @@unique([contaSocialId, chaveExterna])
   @@index([sessionId, ultimaMensagemEm])
+  @@index([contaSocialId, ultimaMensagemEm])
+}
+
+/// Mensagem de uma conversa de Instagram/Messenger (o WhatsApp continua em `Message`). `idExterno` é o mid da Meta e
+/// dá idempotência ao webhook (a Meta reentrega).
+model ConversaMensagem {
+  id         String   @id @default(cuid())
+  conversaId String
+  idExterno  String
+  direcao    String // in | out
+  tipo       String   @default("texto")
+  texto      String?  @db.Text
+  ocorridoEm DateTime
+  criadoEm   DateTime @default(now())
+
+  conversa Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+
+  @@unique([conversaId, idExterno])
+  @@index([conversaId, ocorridoEm])
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import { registrarDmSocial, type DmRecebida } from "./social";
 import { fundirConversaLid, marcarConversaLida, registrarMensagem, type EventoMensagem } from "./armazenamento";
 
 /**
@@ -28,4 +29,13 @@ export async function marcarLidaSegura(sessionId: string, jids: string[]): Promi
 /** Funde a conversa do LID na do telefone. Nunca lança. */
 export async function fundirLidSegura(sessionId: string, lid: string, telefone: string): Promise<void> {
     try { await fundirConversaLid(prisma, sessionId, lid, telefone); } catch (e) { falhou("fundir LID", e); }
+}
+
+/** Flag da gravação de DMs de Instagram/Messenger: só a string exata `true` liga. */
+export const conversasSocialAtivo = () => process.env.CONVERSAS_SOCIAL === "true";
+
+/** Grava a DM recebida como conversa. Desligado por padrão; nunca lança. */
+export async function registrarDmSocialSegura(ev: DmRecebida): Promise<void> {
+    if (!conversasSocialAtivo()) return;
+    try { await registrarDmSocial(prisma, ev); } catch (e) { falhou("registrar DM social", e); }
 }

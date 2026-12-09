@@ -183,6 +183,25 @@ o estado de cada cliente. Por isso o multicanal fica por último. Plano único, 
 | 7 | P5 | IA cria/sugere negócio (flag por sessão, desligada por padrão) | ver `desenho-pipeline.md` |
 | 8 | D | Instagram e Messenger recebendo e respondendo na caixa de entrada | webhook social, `meta-social.ts`, tela |
 
+### Fase D, base (implementada, desligada)
+
+Só a fundação, sem tela e sem envio. Atrás da flag `CONVERSAS_SOCIAL` (padrão desligada; só `true` liga).
+
+- **Schema (só acréscimo):** `SocialAccountAccess` (conta + usuário, cascata nas duas pontas), `ConversaMensagem` e, em
+  `Conversa`, `contaSocialId` (FK para `SocialAccount`, cascata), `nome` e `janelaAte`. `sessionId` fica nulo nas
+  conversas sociais; a chave única passa a existir também em `(contaSocialId, chaveExterna)`. Exige `npm run db:push`.
+- **Gravação:** o webhook `/api/social/webhook` chama `registrarDmSocialSegura` para cada DM de texto, em paralelo às
+  automações (grava mesmo sem automação ligada). Idempotente por `mid`: a reentrega da Meta não soma não lida de novo.
+  O resumo só avança no tempo; `janelaAte` = hora da DM + 24 h. A mesma conta ligada por dois usuários grava uma
+  conversa em cada. Nunca lança: falha só gera aviso no log.
+- **Acesso (`social-acesso.ts`):** dono da conta e SUPERADMIN veem tudo; STAFF só vê as contas atribuídas. Atribuir e
+  retirar: `GET/POST/DELETE /api/social/accounts/:id/access` (só o dono ou SUPERADMIN; conta alheia responde 404).
+  **Ainda não há consumidor:** nenhuma lista, envio ou rota do pipeline consulta `contasVisiveis`/`podeVerConta`
+  ainda; entra junto com a tela.
+- **Fora desta etapa:** responder (janela de 24 h, opt-out), comentário, mídia, eco de mensagem enviada pelo app da
+  Meta, nome e foto do contato, lista com filtro por canal e conta, negócio a partir de conversa social, tela de
+  atribuição. **Não testado contra MySQL nem contra a Meta real.**
+
 A e B corrigem o que você vê hoje. C é o alicerce do pipeline e do multicanal: o pipeline aponta para `Conversa`, então
 **C vem antes de P1**. Se for preciso entregar algo ao cliente antes de C ficar pronta, P1 pode apontar para `Contact`
 (WhatsApp) e migrar para `Conversa` depois, ao custo de uma migração de chave.

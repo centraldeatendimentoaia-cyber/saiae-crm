@@ -4,6 +4,7 @@ import { safeEqual, verifyMetaSignature } from "@/lib/whatsapp-webhook";
 import { normalizarWebhookSocial } from "@/modules/automacoes/gatilhos/eventos";
 import { depsReais } from "@/modules/automacoes/gatilhos/real";
 import { processarEventoSocial } from "@/modules/automacoes/gatilhos/roteador";
+import { conversasSocialAtivo, registrarDmSocialSegura } from "@/modules/conversas/gancho";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,6 +66,9 @@ export async function POST(request: NextRequest) {
 
     const eventos = normalizarWebhookSocial(payload).slice(0, MAX_EVENTOS);
     const deps = depsReais();
+    // Caixa de entrada (fase D): grava a DM como conversa, independente de haver automação ligada. Atrás de flag.
+    if (conversasSocialAtivo())
+        for (const e of eventos) if (e.tipo === "dm") void registrarDmSocialSegura({ canal: e.canal, contaExternaId: e.contaExternaId, remetenteId: e.remetenteId, mid: e.eventoId.replace(/^dm:/, ""), texto: e.texto, emMs: e.emMs });
     // 200 rápido: falha de processamento nunca vira erro para a Meta (ela reentregaria o lote)
     void processarEmLotes(eventos, deps);
     return NextResponse.json({ received: true });
