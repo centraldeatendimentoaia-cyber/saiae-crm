@@ -91,6 +91,25 @@ export async function personalizeFor(sessionKey: string, jid: string, text: stri
 }
 
 /**
+ * Último nome (pushName) recebido de cada contato. Não usa GROUP_CONCAT: com muitas mensagens ele estoura
+ * group_concat_max_len (1024) e o MySQL recusa a consulta ("Row was cut by GROUP_CONCAT", erro 1260).
+ * Junta cada contato à sua mensagem mais recente; MAX() só desempata mensagens com o mesmo instante.
+ */
+export function ultimoNomePorContatoSql(apenasWhatsapp: boolean): string {
+    const filtro = `sessionId = ? AND fromMe = 0 AND pushName IS NOT NULL AND pushName <> ''${apenasWhatsapp ? " AND remoteJid LIKE '%@s.whatsapp.net'" : ""}`;
+    return `SELECT x.sessionId, x.remoteJid, MAX(x.pushName) AS pn
+            FROM \`Message\` x
+            JOIN (
+               SELECT sessionId, remoteJid, MAX(timestamp) AS ts
+               FROM \`Message\`
+               WHERE ${filtro}
+               GROUP BY sessionId, remoteJid
+            ) u ON u.sessionId = x.sessionId AND u.remoteJid = x.remoteJid AND u.ts = x.timestamp
+            WHERE x.fromMe = 0 AND x.pushName IS NOT NULL AND x.pushName <> ''
+            GROUP BY x.sessionId, x.remoteJid`;
+}
+
+/**
  * Auto-salvar: cria/atualiza contatos usando o nome que o cliente usa no WhatsApp (pushName)
  * das mensagens já recebidas. Só preenche o que está vazio; nunca sobrescreve um nome salvo.
  */
@@ -98,27 +117,14 @@ export async function backfillContactNames(dbSessionId: string): Promise<void> {
     await prisma.$executeRawUnsafe(
         `INSERT INTO \`Contact\` (id, sessionId, jid, notify, name, createdAt, updatedAt)
          SELECT UUID(), m.sessionId, m.remoteJid, m.pn, m.pn, NOW(3), NOW(3)
-         FROM (
-            SELECT sessionId, remoteJid,
-                   SUBSTRING_INDEX(GROUP_CONCAT(pushName ORDER BY timestamp DESC SEPARATOR '|'), '|', 1) AS pn
-            FROM \`Message\`
-            WHERE sessionId = ? AND fromMe = 0 AND pushName IS NOT NULL AND pushName <> ''
-              AND remoteJid LIKE '%@s.whatsapp.net'
-            GROUP BY sessionId, remoteJid
-         ) m
+         FROM (${ultimoNomePorContatoSql(true)}) m
          LEFT JOIN \`Contact\` c ON c.sessionId = m.sessionId AND c.jid = m.remoteJid
          WHERE c.id IS NULL`,
         dbSessionId
     );
     await prisma.$executeRawUnsafe(
         `UPDATE \`Contact\` c
-         JOIN (
-            SELECT sessionId, remoteJid,
-                   SUBSTRING_INDEX(GROUP_CONCAT(pushName ORDER BY timestamp DESC SEPARATOR '|'), '|', 1) AS pn
-            FROM \`Message\`
-            WHERE sessionId = ? AND fromMe = 0 AND pushName IS NOT NULL AND pushName <> ''
-            GROUP BY sessionId, remoteJid
-         ) m ON m.sessionId = c.sessionId AND m.remoteJid = c.jid
+         JOIN (${ultimoNomePorContatoSql(false)}) m ON m.sessionId = c.sessionId AND m.remoteJid = c.jid
          SET c.notify = m.pn
          WHERE (c.notify IS NULL OR c.notify = '')`,
         dbSessionId

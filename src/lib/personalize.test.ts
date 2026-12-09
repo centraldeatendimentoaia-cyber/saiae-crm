@@ -1,8 +1,26 @@
 import { describe, it, expect, vi } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+const executar = vi.hoisted(() => vi.fn(async () => 0));
+vi.mock("@/lib/prisma", () => ({ prisma: { $executeRawUnsafe: executar } }));
 
-import { applyPlaceholders, extractNames, hasPlaceholders } from "./personalize";
+import { applyPlaceholders, backfillContactNames, extractNames, hasPlaceholders, ultimoNomePorContatoSql } from "./personalize";
+
+describe("backfillContactNames", () => {
+    it("não usa GROUP_CONCAT (estourava o limite do MySQL com muitas mensagens) e passa só a sessão", async () => {
+        executar.mockClear();
+        await backfillContactNames("sess-1");
+        expect(executar).toHaveBeenCalledTimes(2);
+        for (const chamada of executar.mock.calls as unknown as [string, string][]) {
+            expect(chamada[0]).not.toMatch(/GROUP_CONCAT/i);
+            expect(chamada[0].match(/\?/g)).toHaveLength(1);
+            expect(chamada[1]).toBe("sess-1");
+        }
+    });
+    it("só o INSERT limita a contatos de WhatsApp (@s.whatsapp.net)", () => {
+        expect(ultimoNomePorContatoSql(true)).toContain("@s.whatsapp.net");
+        expect(ultimoNomePorContatoSql(false)).not.toContain("@s.whatsapp.net");
+    });
+});
 
 describe("extractNames", () => {
     it("normaliza caixa e partículas", () => {
