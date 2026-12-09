@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ETAPAS_PADRAO, decidirMovimento, etapaInicial, planejarEtapas, podeAgirNoNegocio, reposicionar, visaoDoUsuario } from "./regras";
+import { ETAPAS_PADRAO, decidirMovimento, etapaInicial, etiquetaRepetida, etiquetasParaTrocar, planejarEtapas, podeAgirNoNegocio, reposicionar, visaoDoUsuario } from "./regras";
 import type { EtapaDto } from "./tipos";
 
 const etapa = (id: string, posicao: number, extra: Partial<EtapaDto> = {}): EtapaDto => ({ id, pipelineId: "f1", nome: `Etapa ${id}`, posicao, cor: "#111111", fecha: null, etiquetaId: null, ...extra });
@@ -93,5 +93,25 @@ describe("etapaInicial e etapas padrão", () => {
     it("o funil padrão termina em Ganho e Perdido, as duas únicas etapas terminais", () => {
         expect(ETAPAS_PADRAO.filter((e) => e.fecha).map((e) => [e.nome, e.fecha])).toEqual([["Ganho", "GANHO"], ["Perdido", "PERDIDO"]]);
         expect(ETAPAS_PADRAO[ETAPAS_PADRAO.length - 1].fecha).toBe("PERDIDO");
+    });
+});
+
+describe("etiquetasParaTrocar", () => {
+    const etapas = [etapa("a", 0, { etiquetaId: "la" }), etapa("b", 1, { etiquetaId: "lb" }), etapa("c", 2, { etiquetaId: null })];
+    it("tira as etiquetas das outras etapas do funil e põe a da nova", () => {
+        expect(etiquetasParaTrocar(etapas, etapas[1])).toEqual({ remover: ["la"], adicionar: "lb" });
+    });
+    it("etapa sem etiqueta só limpa as do funil", () => {
+        expect(etiquetasParaTrocar(etapas, etapas[2])).toEqual({ remover: ["la", "lb"], adicionar: null });
+    });
+    it("funil sem nenhuma etiqueta não faz nada", () => {
+        expect(etiquetasParaTrocar([etapa("x", 0)], etapa("x", 0))).toEqual({ remover: [], adicionar: null });
+    });
+});
+
+describe("etiquetaRepetida", () => {
+    it("acha a repetida e ignora vazias", () => {
+        expect(etiquetaRepetida([{ etiquetaId: "l1" }, { etiquetaId: null }, { etiquetaId: null }, { etiquetaId: "l1" }])).toBe("l1");
+        expect(etiquetaRepetida([{ etiquetaId: "l1" }, { etiquetaId: "l2" }, {}])).toBeNull();
     });
 });

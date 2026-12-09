@@ -8,7 +8,7 @@ const STAFF1 = { todos: false, usuarioId: "staff1" };
 const STAFF2 = { todos: false, usuarioId: "staff2" };
 
 let f: ReturnType<typeof criarStoreFalso>;
-const ctx = (sessaoId: string, visao = DONO): Contexto => ({ store: f.store, sessaoId, visao, agora: () => new Date("2026-12-08T15:00:00Z") });
+const ctx = (sessaoId: string, visao = DONO): Contexto => ({ store: f.store, sessaoId, sessaoNome: `nome-${sessaoId}`, visao, agora: () => new Date("2026-12-08T15:00:00Z") });
 const dados = <T>(r: { ok: boolean } & Partial<{ data: T }>): T => { if (!r.ok) throw new Error(`esperava ok: ${JSON.stringify(r)}`); return (r as { data: T }).data; };
 const etapaPor = (funil: FunilDto, nome: string) => funil.etapas.find((e) => e.nome === nome)!;
 
@@ -207,5 +207,67 @@ describe("mover negócio", () => {
         const outro = dados<FunilDto>(await criarFunil(ctx("A"), "Pós-venda"));
         const a = await novo("A");
         expect(await moverNegocio(ctx("A"), a.id, { etapaId: etapaPor(outro, "Em conversa").id })).toMatchObject({ ok: false, status: 404 });
+    });
+});
+
+describe("etiqueta de estado (P3)", () => {
+    const CHAT = "5511@s.whatsapp.net";
+    const rotulos = () => f.dados.chatLabels.filter((l) => l.chatJid === CHAT).map((l) => f.dados.etiquetas.find((e) => e.id === l.labelId)!.nome).sort();
+    let funil: FunilDto;
+    beforeEach(async () => {
+        f.dados.conversas.push({ id: "conv-A9", sessionId: "A", chave: CHAT });
+        funil = dados<FunilDto>(await criarFunil(ctx("A"), "Vendas"));
+    });
+
+    it("o funil nasce com uma etiqueta por etapa, prefixadas pelo nome do funil", () => {
+        expect(funil.etapas.every((e) => e.etiquetaId)).toBe(true);
+        expect(f.dados.etiquetas.map((e) => e.nome)).toContain("Vendas · Agendado");
+    });
+    it("negócio novo recebe a etiqueta da etapa de entrada; mover troca só a do funil e preserva as outras", async () => {
+        const outra = { id: "l-ia", sessaoNome: "nome-A", nome: "Interesse: corte" };
+        f.dados.etiquetas.push(outra);
+        f.dados.chatLabels.push({ labelId: outra.id, chatJid: CHAT });
+        const n = dados<NegocioDto>(await criarNegocio(ctx("A"), { titulo: "Ana", conversaId: "conv-A9" }));
+        expect(rotulos()).toEqual(["Interesse: corte", "Vendas · Novo contato"]);
+        dados(await moverNegocio(ctx("A"), n.id, { etapaId: etapaPor(funil, "Agendado").id }));
+        expect(rotulos()).toEqual(["Interesse: corte", "Vendas · Agendado"]);
+    });
+    it("fechar como ganho troca para a etiqueta de Ganho", async () => {
+        const n = dados<NegocioDto>(await criarNegocio(ctx("A"), { titulo: "Ana", conversaId: "conv-A9" }));
+        dados(await moverNegocio(ctx("A"), n.id, { etapaId: etapaPor(funil, "Ganho").id }));
+        expect(rotulos()).toEqual(["Vendas · Ganho"]);
+    });
+    it("negócio sem conversa não mexe em etiqueta nenhuma", async () => {
+        dados(await criarNegocio(ctx("A"), { titulo: "Sem chat" }));
+        expect(f.dados.chatLabels).toEqual([]);
+    });
+    it("falha ao gravar a etiqueta não desfaz o movimento", async () => {
+        const n = dados<NegocioDto>(await criarNegocio(ctx("A"), { titulo: "Ana", conversaId: "conv-A9" }));
+        f.store.trocarEtiquetasDoChat = async () => { throw new Error("banco fora"); };
+        const r = await moverNegocio(ctx("A"), n.id, { etapaId: etapaPor(funil, "Agendado").id });
+        expect(dados<NegocioDto>(r).etapaId).toBe(etapaPor(funil, "Agendado").id);
+    });
+    it("negócio antigo fechado não derruba a etiqueta do negócio aberto da mesma conversa", async () => {
+        const velho = dados<NegocioDto>(await criarNegocio(ctx("A"), { titulo: "Velho", conversaId: "conv-A9" }));
+        dados(await moverNegocio(ctx("A"), velho.id, { etapaId: etapaPor(funil, "Ganho").id }));
+        const novo = dados<NegocioDto>(await criarNegocio(ctx("A"), { titulo: "Novo", conversaId: "conv-A9" }));
+        dados(await moverNegocio(ctx("A"), novo.id, { etapaId: etapaPor(funil, "Proposta").id }));
+        // editar/mover o velho dentro das etapas fechadas não pode tirar "Proposta"
+        dados(await moverNegocio(ctx("A"), velho.id, { etapaId: etapaPor(funil, "Ganho").id, posicao: 0 }));
+        expect(rotulos()).toEqual(["Vendas · Proposta"]);
+    });
+    it("etiqueta de outro número ou repetida em duas etapas é recusada ao editar etapas", async () => {
+        f.dados.etiquetas.push({ id: "l-B", sessaoNome: "nome-B", nome: "de B" });
+        const base = funil.etapas.map((e) => ({ id: e.id, nome: e.nome, fecha: e.fecha, etiquetaId: e.etiquetaId }));
+        expect(await atualizarFunil(ctx("A"), funil.id, { etapas: base.map((e, i) => (i === 0 ? { ...e, etiquetaId: "l-B" } : e)) })).toMatchObject({ ok: false, status: 400 });
+        expect(await atualizarFunil(ctx("A"), funil.id, { etapas: base.map((e, i) => (i === 1 ? { ...e, etiquetaId: base[0].etiquetaId } : e)) })).toMatchObject({ ok: false, status: 400 });
+    });
+    it("ligar uma etiqueta a uma etapa passa a valer para os negócios que já estão nela", async () => {
+        const n = dados<NegocioDto>(await criarNegocio(ctx("A"), { titulo: "Ana", conversaId: "conv-A9" }));
+        f.dados.etiquetas.push({ id: "l-nova", sessaoNome: "nome-A", nome: "Nova de entrada" });
+        const base = funil.etapas.map((e) => ({ id: e.id, nome: e.nome, fecha: e.fecha, etiquetaId: e.etiquetaId }));
+        dados(await atualizarFunil(ctx("A"), funil.id, { etapas: base.map((e, i) => (i === 0 ? { ...e, etiquetaId: "l-nova" } : e)) }));
+        expect(n.etapaId).toBe(funil.etapas[0].id);
+        expect(rotulos()).toEqual(["Nova de entrada"]);
     });
 });

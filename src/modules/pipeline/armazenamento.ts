@@ -129,6 +129,36 @@ export const pipelineStore: PipelineStore = {
         return (await prisma.conversa.findFirst({ where: { sessionId: sessaoId, chaveExterna: chave }, select: { id: true } }))?.id ?? null;
     },
 
+    async chaveDaConversa(sessaoId, conversaId) {
+        return (await prisma.conversa.findFirst({ where: { id: conversaId, sessionId: sessaoId }, select: { chaveExterna: true } }))?.chaveExterna ?? null;
+    },
+
+    async etiquetasDaSessao(sessaoNome, ids) {
+        const rows = await prisma.label.findMany({ where: { sessionId: sessaoNome, id: { in: ids } }, select: { id: true } });
+        return rows.map((r) => r.id);
+    },
+
+    async criarEtiquetas(sessaoNome, itens) {
+        const ids: string[] = [];
+        for (const i of itens) {
+            const l = await prisma.label.upsert({
+                where: { sessionId_name: { sessionId: sessaoNome, name: i.nome } },
+                create: { sessionId: sessaoNome, name: i.nome, colorHex: i.cor },
+                update: {},
+                select: { id: true },
+            });
+            ids.push(l.id);
+        }
+        return ids;
+    },
+
+    async trocarEtiquetasDoChat(sessaoNome, chatJid, remover, adicionar) {
+        if (remover.length > 0) await prisma.chatLabel.deleteMany({ where: { chatJid, labelId: { in: remover }, label: { sessionId: sessaoNome } } });
+        if (adicionar && (await prisma.label.findFirst({ where: { id: adicionar, sessionId: sessaoNome }, select: { id: true } }))) {
+            await prisma.chatLabel.upsert({ where: { labelId_chatJid: { labelId: adicionar, chatJid } }, update: {}, create: { labelId: adicionar, chatJid } });
+        }
+    },
+
     async negocioAbertoDaConversa(sessaoId, pipelineId, conversaId) {
         return prisma.negocio.findFirst({ where: { sessionId: sessaoId, pipelineId, conversaId, status: "ABERTO" }, select: { id: true } });
     },

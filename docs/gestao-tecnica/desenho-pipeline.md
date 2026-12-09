@@ -265,7 +265,19 @@ campos personalizados do negócio, e qualquer mudança no comportamento da IA se
   - A listagem de negócios devolve `contato` (`chave` e nome) para o cartão mostrar quem é o cliente.
   - Fora do escopo da P2: escolher responsável na tela, editar etapas do funil pela interface (a API já permite) e filtros.
   - A tela não foi aberta num navegador com banco: foi verificada por tipos, lint e testes da lógica pura.
-- Ainda **não existem etiquetas automáticas** (P3): `etiquetaId` já existe na etapa, sem uso.
+- **P3, parte 1 (etapa para etiqueta), atrás de `PIPELINE_ATIVO`:** a etiqueta da etapa acompanha o negócio no chat.
+  - Criar o funil já cria uma etiqueta por etapa (`<funil> · <etapa>`, cor da etapa), reaproveitando pelo nome se existir.
+  - Criar ou mover um negócio com conversa tira do chat só as etiquetas das etapas **do mesmo funil** e põe a da nova
+    etapa. Etiquetas de interesse, da IA e de outros funis não são tocadas.
+  - Ligar ou trocar a etiqueta de uma etapa ao editar o funil atualiza os negócios abertos que já estão nela. A etiqueta
+    precisa ser do mesmo número e não pode repetir em duas etapas do funil (400).
+  - Se a conversa tem **outro negócio aberto** no mesmo funil, mexer num negócio antigo não troca a etiqueta (o aberto manda).
+  - Falha ao gravar a etiqueta não desfaz o movimento: vira aviso no log, porque a etiqueta é um espelho.
+  - `Label.sessionId` guarda o nome Baileys da sessão (não o cuid), por isso o contexto do serviço ganhou `sessaoNome`.
+    A etiqueta é gravada só no banco, como as demais rotas de etiqueta (não é enviada ao WhatsApp).
+  - **Falta da P3:** o sentido inverso (trocar a etiqueta à mão na conversa move o negócio) e as regras por evento
+    (contato novo, resposta do cliente, agendamento, venda, sem resposta). Etapas de funis criados antes desta parte
+    ficam sem etiqueta até alguém ligar uma pela edição do funil.
 
 ## Decisões do dono
 

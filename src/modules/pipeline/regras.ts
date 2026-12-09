@@ -27,6 +27,28 @@ export const podeAgirNoNegocio = (negocio: { responsavelId: string | null }, vis
 export const atorUsuario = (usuarioId: string) => `usuario:${usuarioId}`;
 
 // ---------------------------------------------------------------------------------------------
+// Etiqueta de estado (P3): a etiqueta da etapa acompanha o negócio no chat, sem tocar nas outras etiquetas do contato.
+// ---------------------------------------------------------------------------------------------
+
+/** Só as etiquetas ligadas às etapas DESTE funil saem; as demais (interesse, IA, outros funis) ficam como estão. */
+export function etiquetasParaTrocar(etapas: readonly { id: string; etiquetaId: string | null }[], etapaNova: { id: string; etiquetaId: string | null }): { remover: string[]; adicionar: string | null } {
+    const doFunil = new Set(etapas.map((e) => e.etiquetaId).filter((x): x is string => !!x));
+    if (etapaNova.etiquetaId) doFunil.delete(etapaNova.etiquetaId);
+    return { remover: [...doFunil], adicionar: etapaNova.etiquetaId };
+}
+
+/** A mesma etiqueta em duas etapas do funil não deixa saber em que estado o cliente está. */
+export function etiquetaRepetida(etapas: readonly { etiquetaId?: string | null }[]): string | null {
+    const vistas = new Set<string>();
+    for (const e of etapas) {
+        if (!e.etiquetaId) continue;
+        if (vistas.has(e.etiquetaId)) return e.etiquetaId;
+        vistas.add(e.etiquetaId);
+    }
+    return null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Movimento entre etapas
 // ---------------------------------------------------------------------------------------------
 

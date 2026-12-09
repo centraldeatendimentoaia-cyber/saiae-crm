@@ -19,7 +19,7 @@ export async function autorizar(request: NextRequest, sessionRef: string): Promi
     if (!(await canAccessSession(user.id, user.role, sessionRef))) return { resposta: NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 }) };
     const sessao = await resolverSessao(sessionRef);
     if (!sessao) return { resposta: NextResponse.json({ status: false, message: "Session not found" }, { status: 404 }) };
-    return { ctx: { store: pipelineStore, sessaoId: sessao.id, visao: visaoDoUsuario(user, sessao) } };
+    return { ctx: { store: pipelineStore, sessaoId: sessao.id, sessaoNome: sessao.sessionId, visao: visaoDoUsuario(user, sessao) } };
 }
 
 /** Resultado do serviço no formato de resposta que as rotas já usam: { status, data } ou { status: false, message }. */

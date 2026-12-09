@@ -1,5 +1,6 @@
+import { logger } from "@/lib/logger";
 import {
-    ETAPAS_PADRAO, atorUsuario, decidirMovimento, etapaInicial, planejarEtapas, podeAgirNoNegocio, reposicionar, type EtapaGravada,
+    ETAPAS_PADRAO, atorUsuario, decidirMovimento, etapaInicial, etiquetaRepetida, etiquetasParaTrocar, planejarEtapas, podeAgirNoNegocio, reposicionar, type EtapaGravada,
 } from "./regras";
 import type {
     AtualizarNegocioEntrada, CriarNegocioEntrada, EtapaDto, EtapaEntrada, FiltroNegocios, FunilDto, MoverNegocioEntrada, NegocioDto, StatusNegocio, Visao,
@@ -61,6 +62,14 @@ export interface PipelineStore {
     gravarMovimento(dados: DadosMovimento): Promise<NegocioDto>;
 
     conversaDaSessao(sessaoId: string, conversaId: string): Promise<boolean>;
+    /** Chave externa (jid) da conversa, ou null se não existir nesta sessão. */
+    chaveDaConversa(sessaoId: string, conversaId: string): Promise<string | null>;
+    /** Dos ids dados, os que são etiquetas desta sessão (`Label.sessionId` é o nome Baileys da sessão). */
+    etiquetasDaSessao(sessaoNome: string, ids: string[]): Promise<string[]>;
+    /** Cria (ou reaproveita, pelo nome) etiquetas da sessão e devolve os ids na mesma ordem. */
+    criarEtiquetas(sessaoNome: string, itens: { nome: string; cor: string }[]): Promise<string[]>;
+    /** Tira `remover` e põe `adicionar` no chat; só mexe em etiquetas da sessão e só nas listadas. */
+    trocarEtiquetasDoChat(sessaoNome: string, chatJid: string, remover: string[], adicionar: string | null): Promise<void>;
     /** Id da `Conversa` da sessão com essa chave externa (jid), ou null se ainda não foi registrada. */
     conversaPorChave(sessaoId: string, chave: string): Promise<string | null>;
     negocioAbertoDaConversa(sessaoId: string, pipelineId: string, conversaId: string): Promise<{ id: string } | null>;
@@ -71,6 +80,8 @@ export interface PipelineStore {
 export interface Contexto {
     store: PipelineStore;
     sessaoId: string;
+    /** `Session.sessionId` (nome Baileys): é com ele que as etiquetas (`Label`) guardam a sessão. */
+    sessaoNome: string;
     visao: Visao;
     agora?: () => Date;
 }
@@ -90,8 +101,11 @@ export async function listarFunis(c: Contexto): Promise<Resultado<FunilDto[]>> {
 export async function criarFunil(c: Contexto, nome: string): Promise<Resultado<FunilDto>> {
     if (!c.visao.todos) return falha(403, SO_DONO);
     const existentes = await c.store.listarFunis(c.sessaoId);
+    if (existentes.some((f) => f.nome === nome)) return falha(409, "Já existe um funil com esse nome neste número.");
+    // Uma etiqueta por etapa, com o nome do funil na frente para não colidir com outro funil do mesmo número.
+    const etiquetas = await c.store.criarEtiquetas(c.sessaoNome, ETAPAS_PADRAO.map((e) => ({ nome: `${nome} · ${e.nome}`, cor: e.cor })));
     try {
-        return ok(await c.store.criarFunil(c.sessaoId, nome, existentes.length === 0, ETAPAS_PADRAO.map((e, i) => ({ ...e, etiquetaId: null, posicao: i }))));
+        return ok(await c.store.criarFunil(c.sessaoId, nome, existentes.length === 0, ETAPAS_PADRAO.map((e, i) => ({ ...e, etiquetaId: etiquetas[i] ?? null, posicao: i }))));
     } catch (e) {
         if (ehChaveDuplicada(e)) return falha(409, "Já existe um funil com esse nome neste número.");
         throw e;
@@ -102,8 +116,12 @@ export async function atualizarFunil(c: Contexto, funilId: string, dados: { nome
     if (!c.visao.todos) return falha(403, SO_DONO);
     const funil = await c.store.obterFunil(c.sessaoId, funilId);
     if (!funil) return falha(404, "Funil não encontrado.");
+    const etiquetasAntes = funil.etapas.map((e) => ({ id: e.id, etiquetaId: e.etiquetaId })); // cópia: o armazenamento pode devolver os mesmos objetos
     let plano = { criar: [] as EtapaGravada[], atualizar: [] as (EtapaGravada & { id: string })[], remover: [] as string[] };
     if (dados.etapas) {
+        if (etiquetaRepetida(dados.etapas)) return falha(400, "A mesma etiqueta não pode ser usada em duas etapas do funil.");
+        const pedidas = [...new Set(dados.etapas.map((e) => e.etiquetaId).filter((x): x is string => !!x))];
+        if (pedidas.length > 0 && (await c.store.etiquetasDaSessao(c.sessaoNome, pedidas)).length !== pedidas.length) return falha(400, "Etiqueta não encontrada neste número.");
         const p = planejarEtapas(funil.etapas, dados.etapas, await c.store.contarNegociosPorEtapa(c.sessaoId, funilId));
         if (!p.ok) return falha(409, p.mensagem);
         plano = p;
@@ -116,7 +134,40 @@ export async function atualizarFunil(c: Contexto, funilId: string, dados: { nome
     }
     if (dados.padrao) await c.store.definirPadrao(c.sessaoId, funilId);
     const atual = await c.store.obterFunil(c.sessaoId, funilId);
-    return atual ? ok(atual) : falha(404, "Funil não encontrado.");
+    if (!atual) return falha(404, "Funil não encontrado.");
+    // Etiqueta de etapa nova ou trocada: os negócios que já estão nela passam a carregá-la.
+    const antes = new Map(etiquetasAntes.map((e) => [e.id, e.etiquetaId]));
+    const mudou = new Set(atual.etapas.filter((e) => e.etiquetaId !== (antes.get(e.id) ?? null)).map((e) => e.id));
+    if (mudou.size > 0) {
+        const atuais = new Set(atual.etapas.map((e) => e.etiquetaId));
+        const trocadas = [...new Set(etiquetasAntes.map((e) => e.etiquetaId).filter((x): x is string => !!x && !atuais.has(x)))];
+        for (const n of await c.store.listarNegocios(c.sessaoId, { pipelineId: funilId, status: "ABERTO" })) {
+            if (mudou.has(n.etapaId)) await sincronizarEtiqueta(c, atual, n, trocadas);
+        }
+    }
+    return ok(atual);
+}
+
+/**
+ * Faz a etiqueta do chat refletir a etapa do negócio. Falha aqui nunca desfaz o movimento (a etiqueta é um espelho):
+ * vira aviso no log. Não mexe se a conversa tem OUTRO negócio aberto neste funil (o mais recente manda).
+ */
+async function sincronizarEtiqueta(c: Contexto, funil: FunilDto, negocio: NegocioDto, soltas: string[] = []): Promise<void> {
+    if (!negocio.conversaId) return;
+    const etapa = funil.etapas.find((e) => e.id === negocio.etapaId);
+    if (!etapa) return;
+    const trocar = etiquetasParaTrocar(funil.etapas, etapa);
+    const remover = [...new Set([...trocar.remover, ...soltas])];
+    const adicionar = trocar.adicionar;
+    if (remover.length === 0 && !adicionar) return;
+    try {
+        const outro = await c.store.negocioAbertoDaConversa(c.sessaoId, funil.id, negocio.conversaId);
+        if (outro && outro.id !== negocio.id) return;
+        const chave = await c.store.chaveDaConversa(c.sessaoId, negocio.conversaId);
+        if (chave) await c.store.trocarEtiquetasDoChat(c.sessaoNome, chave, remover, adicionar);
+    } catch (e) {
+        logger.warn("Pipeline", `Não consegui sincronizar a etiqueta do chat (negócio ${negocio.id}): ${e instanceof Error ? e.message : "erro"}`);
+    }
 }
 
 /** Só apaga funil sem negócios: apagar levaria o histórico junto. */
@@ -171,7 +222,7 @@ export async function criarNegocio(c: Contexto, entrada: CriarNegocioEntrada, or
     if (!c.visao.todos && entrada.responsavelId && entrada.responsavelId !== c.visao.usuarioId) responsavelId = c.visao.usuarioId;
 
     try {
-        return ok(await c.store.criarNegocio({
+        const criado = await c.store.criarNegocio({
             sessionId: c.sessaoId,
             pipelineId: funil.id,
             etapaId: etapa.id,
@@ -183,7 +234,9 @@ export async function criarNegocio(c: Contexto, entrada: CriarNegocioEntrada, or
             notas: entrada.notas ?? null,
             origem,
             ator: origem === "manual" ? atorUsuario(c.visao.usuarioId) : origem,
-        }));
+        });
+        await sincronizarEtiqueta(c, funil, criado);
+        return ok(criado);
     } catch (e) {
         if (ehChaveDuplicada(e)) return falha(409, "Esta conversa já tem um negócio aberto neste funil.");
         throw e;
@@ -231,7 +284,7 @@ export async function moverNegocio(c: Contexto, negocioId: string, entrada: Move
     }
 
     const naColuna = await c.store.idsDaEtapa(c.sessaoId, destino.id);
-    return ok(await c.store.gravarMovimento({
+    const movido = await c.store.gravarMovimento({
         sessionId: c.sessaoId,
         negocioId,
         deEtapaId: negocio.etapaId,
@@ -241,5 +294,7 @@ export async function moverNegocio(c: Contexto, negocioId: string, entrada: Move
         fechadoEm: decisao.fechadoEm,
         motivoPerda: decisao.motivoPerda,
         ator: atorUsuario(c.visao.usuarioId),
-    }));
+    });
+    if (!mesmaEtapa) await sincronizarEtiqueta(c, funil, movido);
+    return ok(movido);
 }

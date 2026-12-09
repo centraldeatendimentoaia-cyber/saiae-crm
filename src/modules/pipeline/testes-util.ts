@@ -12,6 +12,8 @@ export function criarStoreFalso() {
         negocios: [] as NegocioDto[],
         movimentos: [] as { negocioId: string; deEtapaId: string | null; paraEtapaId: string; ator: string }[],
         conversas: [] as { id: string; sessionId: string; chave?: string }[],
+        etiquetas: [] as { id: string; sessaoNome: string; nome: string }[],
+        chatLabels: [] as { labelId: string; chatJid: string }[],
         acessos: [] as { sessionId: string; usuarioId: string }[],
         donos: new Map<string, string>(), // sessionId -> userId
     };
@@ -90,6 +92,20 @@ export function criarStoreFalso() {
         },
         async conversaDaSessao(sessaoId, conversaId) { return dados.conversas.some((c) => c.id === conversaId && c.sessionId === sessaoId); },
         async conversaPorChave(sessaoId, chave) { return dados.conversas.find((c) => c.sessionId === sessaoId && c.chave === chave)?.id ?? null; },
+        async chaveDaConversa(sessaoId, conversaId) { return dados.conversas.find((c) => c.id === conversaId && c.sessionId === sessaoId)?.chave ?? null; },
+        async etiquetasDaSessao(sessaoNome, ids) { return dados.etiquetas.filter((e) => e.sessaoNome === sessaoNome && ids.includes(e.id)).map((e) => e.id); },
+        async criarEtiquetas(sessaoNome, itens) {
+            return itens.map((i) => {
+                let e = dados.etiquetas.find((x) => x.sessaoNome === sessaoNome && x.nome === i.nome);
+                if (!e) { e = { id: novoId("l"), sessaoNome, nome: i.nome }; dados.etiquetas.push(e); }
+                return e.id;
+            });
+        },
+        async trocarEtiquetasDoChat(sessaoNome, chatJid, remover, adicionar) {
+            const daSessao = new Set(dados.etiquetas.filter((e) => e.sessaoNome === sessaoNome).map((e) => e.id));
+            dados.chatLabels = dados.chatLabels.filter((l) => !(l.chatJid === chatJid && remover.includes(l.labelId) && daSessao.has(l.labelId)));
+            if (adicionar && daSessao.has(adicionar) && !dados.chatLabels.some((l) => l.labelId === adicionar && l.chatJid === chatJid)) dados.chatLabels.push({ labelId: adicionar, chatJid });
+        },
         async negocioAbertoDaConversa(sessaoId, pipelineId, conversaId) {
             const n = dados.negocios.find((x) => x.sessionId === sessaoId && x.pipelineId === pipelineId && x.conversaId === conversaId && x.status === "ABERTO");
             return n ? { id: n.id } : null;
