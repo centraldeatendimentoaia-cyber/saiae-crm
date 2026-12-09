@@ -2,6 +2,7 @@ import { logger } from "@/lib/logger";
 import { resolverSessao } from "@/modules/resultados/sessao";
 import { pipelineStore } from "./armazenamento";
 import { aplicarMensagem, aplicarResultados, type MensagemRecebida, type ResultadoRecebido } from "./eventos";
+import { aplicarSinalIA } from "./ia";
 import { pipelineAtivo } from "./flag";
 
 /**
@@ -28,4 +29,13 @@ export async function aplicarResultadosSegura(sessionRef: string, eventos: reado
         const sessao = await resolverSessao(sessionRef);
         if (sessao) await aplicarResultados(pipelineStore, sessao.id, eventos);
     } catch (e) { falhou("resultado", e); }
+}
+
+/** Sinal da atendente de IA (interesse ou venda). `sessionRef` é o id do Baileys que a IA usa. Nunca lança. */
+export async function aplicarSinalIASegura(sessionRef: string, s: { chave: string; tipo: "interesse" | "venda"; detalhe: string; valorCentavos?: number | null }): Promise<void> {
+    if (!pipelineAtivo()) return;
+    try {
+        const sessao = await resolverSessao(sessionRef);
+        if (sessao) await aplicarSinalIA(pipelineStore, { sessaoId: sessao.id, ...s });
+    } catch (e) { falhou("IA", e); }
 }

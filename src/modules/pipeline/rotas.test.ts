@@ -116,9 +116,11 @@ describe("regras automáticas", () => {
 
     it("nascem todas desligadas; o dono liga uma e as outras ficam como estavam", async () => {
         const antes = await json(await lerRegrasRota(req("/x"), params({ sessionId: "loja-a" })));
-        expect(antes.data).toEqual({ contatoNovo: false, clienteRespondeu: false, agendamento: false, venda: false });
+        expect(antes.data).toEqual({ ia: "desligado", contatoNovo: false, clienteRespondeu: false, agendamento: false, venda: false });
         const depois = await json(await salvarRegrasRota(put({ agendamento: true }), params({ sessionId: "loja-a" })));
-        expect(depois.data).toEqual({ contatoNovo: false, clienteRespondeu: false, agendamento: true, venda: false });
+        expect(depois.data).toEqual({ ia: "desligado", contatoNovo: false, clienteRespondeu: false, agendamento: true, venda: false });
+        expect((await json(await salvarRegrasRota(put({ ia: "sugerir" }), params({ sessionId: "loja-a" })))).data.ia).toBe("sugerir");
+        expect((await salvarRegrasRota(put({ ia: "faz-tudo" }), params({ sessionId: "loja-a" }))).status).toBe(400);
     });
     it("quem não é o dono do número não lê nem muda (403), e corpo inválido é 400", async () => {
         h.usuario = { id: "staff1", role: "STAFF" };

@@ -18,13 +18,19 @@ async function chamar<T>(url: string, init?: RequestInit): Promise<T> {
 
 const base = (sessionId: string) => encodeURIComponent(sessionId);
 
-export interface Regras { contatoNovo: boolean; clienteRespondeu: boolean; agendamento: boolean; venda: boolean }
+export type ModoIa = "desligado" | "sugerir" | "criar";
+export interface Regras { ia: ModoIa; contatoNovo: boolean; clienteRespondeu: boolean; agendamento: boolean; venda: boolean }
 export const lerRegras = (sid: string) => chamar<Regras>(`/api/pipelines/${base(sid)}/regras`);
 export const salvarRegras = (sid: string, d: Partial<Regras>) => chamar<Regras>(`/api/pipelines/${base(sid)}/regras`, { method: "PUT", body: JSON.stringify(d) });
 
 export interface RelatorioResposta { funil: { id: string; nome: string }; visaoTotal: boolean; periodo: { de: string; ate: string }; relatorio: RelatorioPipeline }
 export const buscarRelatorio = (sid: string, de: string, ate: string) => chamar<RelatorioResposta>(`/api/pipelines/${base(sid)}/relatorio?de=${de}&ate=${ate}`);
 export const urlCsvRelatorio = (sid: string, de: string, ate: string) => `/api/pipelines/${base(sid)}/relatorio?de=${de}&ate=${ate}&formato=csv`;
+
+export interface Sugestao { id: string; titulo: string; motivo: string; detalhe: string | null; valorCentavos: number | null; criadoEm: string }
+export const listarSugestoes = (sid: string) => chamar<Sugestao[]>(`/api/pipelines/${base(sid)}/sugestoes`);
+export const decidirSugestao = (sid: string, id: string, acao: "aceitar" | "recusar") =>
+    chamar<{ estado: string }>(`/api/pipelines/${base(sid)}/sugestoes/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ acao }) });
 
 export const listarFunis = (sid: string) => chamar<Funil[]>(`/api/pipelines/${base(sid)}`);
 export const criarFunil = (sid: string, nome: string) => chamar<Funil>(`/api/pipelines/${base(sid)}`, { method: "POST", body: JSON.stringify({ nome }) });

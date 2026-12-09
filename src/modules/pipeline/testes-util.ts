@@ -1,6 +1,6 @@
 import type { EtapaGravada } from "./regras";
 import type { DadosMovimento, DadosNovoNegocio, PipelineStore } from "./servico";
-import { REGRAS_DESLIGADAS, type EtapaDto, type FunilDto, type NegocioDto, type RegrasDto } from "./tipos";
+import { REGRAS_DESLIGADAS, type EtapaDto, type FunilDto, type NegocioDto, type RegrasDto, type SugestaoDto } from "./tipos";
 
 /** Armazenamento em memória para testes: filtra por `sessionId` como o de produção, então vaza igual se o serviço errar. */
 export function criarStoreFalso() {
@@ -15,6 +15,8 @@ export function criarStoreFalso() {
         etiquetas: [] as { id: string; sessaoNome: string; nome: string }[],
         chatLabels: [] as { labelId: string; chatJid: string }[],
         regras: new Map<string, RegrasDto>(),
+        sugestoes: [] as SugestaoDto[],
+        nomes: new Map<string, string>(), // `${sessaoId}|${chave}` -> nome do contato
         vendas: [] as { sessaoId: string; negocioId: string; contactKey: string; valorCentavos: number; ocorridoEm: Date }[],
         mensagensEnviadas: [] as { sessaoId: string; chave: string; em: Date }[],
         acessos: [] as { sessionId: string; usuarioId: string }[],
@@ -106,6 +108,25 @@ export function criarStoreFalso() {
             dados.vendas.push({ sessaoId, ...v });
         },
         async removerVenda(sessaoId, negocioId) { dados.vendas = dados.vendas.filter((x) => !(x.sessaoId === sessaoId && x.negocioId === negocioId)); },
+        async nomeDoContato(sessaoId, chave) { return dados.nomes.get(`${sessaoId}|${chave}`) ?? null; },
+        async criarSugestao(d) {
+            const s: SugestaoDto = { id: novoId("s"), estado: "pendente", negocioId: null, criadoEm: new Date("2026-12-09T12:00:00Z"), decididoEm: null, ...d };
+            dados.sugestoes.push(s);
+            return s;
+        },
+        async listarSugestoes(sessaoId, estado) { return dados.sugestoes.filter((s) => s.sessionId === sessaoId && s.estado === estado); },
+        async obterSugestao(sessaoId, id) { return dados.sugestoes.find((s) => s.id === id && s.sessionId === sessaoId) ?? null; },
+        async decidirSugestao(sessaoId, id, estado, _por, negocioId) {
+            const s = dados.sugestoes.find((x) => x.id === id && x.sessionId === sessaoId && x.estado === "pendente");
+            if (!s) return false;
+            Object.assign(s, { estado, negocioId, decididoEm: new Date("2026-12-09T13:00:00Z") });
+            return true;
+        },
+        async vincularSugestao(sessaoId, id, negocioId) { const s = dados.sugestoes.find((x) => x.id === id && x.sessionId === sessaoId); if (s) s.negocioId = negocioId; },
+        async reabrirSugestao(sessaoId, id) { const s = dados.sugestoes.find((x) => x.id === id && x.sessionId === sessaoId); if (s) Object.assign(s, { estado: "pendente", decididoEm: null, negocioId: null }); },
+        async sugestaoRecente(sessaoId, conversaId, recusadasDesde) {
+            return dados.sugestoes.some((s) => s.sessionId === sessaoId && s.conversaId === conversaId && (s.estado === "pendente" || (s.estado === "recusada" && !!s.decididoEm && s.decididoEm >= recusadasDesde)));
+        },
         async nomeDaSessao(sessaoId) { return `nome-${sessaoId}`; },
         async regras(sessaoId) { return dados.regras.get(sessaoId) ?? { ...REGRAS_DESLIGADAS }; },
         async salvarRegras(sessaoId, d) { const r = { ...(dados.regras.get(sessaoId) ?? REGRAS_DESLIGADAS), ...d }; dados.regras.set(sessaoId, r); return r; },

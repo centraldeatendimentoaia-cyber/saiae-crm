@@ -48,13 +48,33 @@ export interface NegocioDto {
 }
 
 /** Regras automáticas por número (P3). Todas desligadas por padrão. */
+/** O que a atendente de IA pode fazer com negócios: nada, sugerir (uma pessoa aceita) ou criar sozinha. */
+export const MODOS_IA = ["desligado", "sugerir", "criar"] as const;
+export type ModoIa = (typeof MODOS_IA)[number];
+
 export interface RegrasDto {
+    ia: ModoIa;
     contatoNovo: boolean;
     clienteRespondeu: boolean;
     agendamento: boolean;
     venda: boolean;
 }
-export const REGRAS_DESLIGADAS: RegrasDto = { contatoNovo: false, clienteRespondeu: false, agendamento: false, venda: false };
+export const REGRAS_DESLIGADAS: RegrasDto = { ia: "desligado", contatoNovo: false, clienteRespondeu: false, agendamento: false, venda: false };
+
+export interface SugestaoDto {
+    id: string;
+    sessionId: string;
+    conversaId: string | null;
+    chave: string;
+    titulo: string;
+    motivo: string;
+    detalhe: string | null;
+    valorCentavos: number | null;
+    estado: "pendente" | "aceita" | "recusada";
+    negocioId: string | null;
+    criadoEm: Date;
+    decididoEm: Date | null;
+}
 
 /** Quem está agindo e o que enxerga. `todos` = dono da sessão ou SUPERADMIN; os demais só veem o que é deles. */
 export interface Visao {
@@ -82,12 +102,20 @@ export const etapaEntradaSchema = z.object({
 export type EtapaEntrada = z.infer<typeof etapaEntradaSchema>;
 
 export const atualizarRegrasSchema = z.object({
+    ia: z.enum(MODOS_IA).optional(),
     contatoNovo: z.boolean().optional(),
     clienteRespondeu: z.boolean().optional(),
     agendamento: z.boolean().optional(),
     venda: z.boolean().optional(),
 });
 export type AtualizarRegrasEntrada = z.infer<typeof atualizarRegrasSchema>;
+
+export const decidirSugestaoSchema = z.object({
+    acao: z.enum(["aceitar", "recusar"], { error: "Use aceitar ou recusar." }),
+    pipelineId: z.string().min(1).optional(),
+    etapaId: z.string().min(1).optional(),
+});
+export type DecidirSugestaoEntrada = z.infer<typeof decidirSugestaoSchema>;
 
 export const criarFunilSchema = z.object({ nome });
 

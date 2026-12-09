@@ -4,7 +4,7 @@ import {
     ETAPAS_PADRAO, atorUsuario, decidirMovimento, etapaInicial, etiquetaRepetida, etiquetasParaTrocar, planejarEtapas, podeAgirNoNegocio, reposicionar, type EtapaGravada,
 } from "./regras";
 import type {
-    AtualizarNegocioEntrada, AtualizarRegrasEntrada, CriarNegocioEntrada, EtapaDto, EtapaEntrada, FiltroNegocios, FunilDto, MoverNegocioEntrada, NegocioDto, RegrasDto, StatusNegocio, Visao,
+    AtualizarNegocioEntrada, AtualizarRegrasEntrada, CriarNegocioEntrada, EtapaDto, EtapaEntrada, FiltroNegocios, FunilDto, DecidirSugestaoEntrada, MoverNegocioEntrada, NegocioDto, RegrasDto, StatusNegocio, SugestaoDto, Visao,
 } from "./tipos";
 
 /**
@@ -68,6 +68,18 @@ export interface PipelineStore {
     /** Dos ids dados, os que são etiquetas desta sessão (`Label.sessionId` é o nome Baileys da sessão). */
     etiquetasDaSessao(sessaoNome: string, ids: string[]): Promise<string[]>;
     /** Cria (ou reaproveita, pelo nome) etiquetas da sessão e devolve os ids na mesma ordem. */
+    nomeDoContato(sessaoId: string, chave: string): Promise<string | null>;
+    criarSugestao(d: Omit<SugestaoDto, "id" | "estado" | "negocioId" | "criadoEm" | "decididoEm">): Promise<SugestaoDto>;
+    listarSugestoes(sessaoId: string, estado: SugestaoDto["estado"]): Promise<SugestaoDto[]>;
+    obterSugestao(sessaoId: string, id: string): Promise<SugestaoDto | null>;
+    /** Decide só se ainda estiver pendente; false = outra pessoa decidiu antes. */
+    decidirSugestao(sessaoId: string, id: string, estado: "aceita" | "recusada", por: string, negocioId: string | null): Promise<boolean>;
+    /** Depois de criar o negócio de uma sugestão aceita, liga os dois. */
+    vincularSugestao(sessaoId: string, id: string, negocioId: string): Promise<void>;
+    /** Criação do negócio falhou: a sugestão volta a pendente. */
+    reabrirSugestao(sessaoId: string, id: string): Promise<void>;
+    /** Há sugestão pendente para a conversa, ou recusada desde `recusadasDesde`? (a IA não insiste) */
+    sugestaoRecente(sessaoId: string, conversaId: string, recusadasDesde: Date): Promise<boolean>;
     nomeDaSessao(sessaoId: string): Promise<string | null>;
     /** Espelha o ganho como `ResultEvent` de venda (idempotente por negócio). Só o painel de Resultados lê. */
     registrarVenda(sessaoId: string, venda: { negocioId: string; contactKey: string; valorCentavos: number; ocorridoEm: Date }): Promise<void>;
@@ -229,7 +241,8 @@ async function resolverEtapaDoFunil(c: Contexto, pipelineId: string | undefined,
     return ok({ funil, etapa });
 }
 
-export async function criarNegocio(c: Contexto, entrada: CriarNegocioEntrada, origem = "manual"): Promise<Resultado<NegocioDto>> {
+/** `ator` só precisa vir quando quem age não é `origem` (ex.: pessoa aceitando uma sugestão da IA). */
+export async function criarNegocio(c: Contexto, entrada: CriarNegocioEntrada, origem = "manual", ator?: string): Promise<Resultado<NegocioDto>> {
     const alvo = await resolverEtapaDoFunil(c, entrada.pipelineId, entrada.etapaId);
     if (!alvo.ok) return alvo;
     const { funil, etapa } = alvo.data;
@@ -262,7 +275,7 @@ export async function criarNegocio(c: Contexto, entrada: CriarNegocioEntrada, or
             previsaoFechamento: entrada.previsaoFechamento ?? null,
             notas: entrada.notas ?? null,
             origem,
-            ator: origem === "manual" ? atorUsuario(c.visao.usuarioId) : origem,
+            ator: ator ?? (origem === "manual" ? atorUsuario(c.visao.usuarioId) : origem),
         });
         await sincronizarEtiqueta(c, funil, criado);
         return ok(criado);
@@ -390,4 +403,39 @@ export async function gerarRelatorio(c: Contexto, inicio: Date, fim: Date, pipel
         periodo: { inicio, fim },
         relatorio: consolidarPipeline(funil.etapas.map((e) => ({ id: e.id, nome: e.nome, posicao: e.posicao, fecha: e.fecha, gatilho: e.gatilho ?? null, cor: e.cor })), negocios, inicio, fim),
     });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sugestões da atendente de IA (P5). Só o dono decide: negócio sem responsável é dele, como os de regra.
+// ---------------------------------------------------------------------------------------------
+
+export async function listarSugestoes(c: Contexto): Promise<Resultado<SugestaoDto[]>> {
+    if (!c.visao.todos) return falha(403, SO_DONO);
+    return ok(await c.store.listarSugestoes(c.sessaoId, "pendente"));
+}
+
+/** Aceitar cria o negócio (origem `ia_sugestao`, autor = quem aceitou: conta como confirmado); recusar só guarda a decisão. */
+export async function decidirSugestao(c: Contexto, id: string, entrada: DecidirSugestaoEntrada): Promise<Resultado<{ estado: "aceita" | "recusada"; negocio: NegocioDto | null }>> {
+    if (!c.visao.todos) return falha(403, SO_DONO);
+    const s = await c.store.obterSugestao(c.sessaoId, id);
+    if (!s) return falha(404, "Sugestão não encontrada.");
+    if (s.estado !== "pendente") return falha(409, "Esta sugestão já foi decidida.");
+    const por = atorUsuario(c.visao.usuarioId);
+
+    if (entrada.acao === "recusar") {
+        if (!(await c.store.decidirSugestao(c.sessaoId, id, "recusada", por, null))) return falha(409, "Esta sugestão já foi decidida.");
+        return ok({ estado: "recusada", negocio: null });
+    }
+    // Reserva primeiro (só uma pessoa vence), cria depois; se a criação falhar, devolve a sugestão para pendente.
+    if (!(await c.store.decidirSugestao(c.sessaoId, id, "aceita", por, null))) return falha(409, "Esta sugestão já foi decidida.");
+    const criado = await criarNegocio(c, {
+        titulo: s.titulo, pipelineId: entrada.pipelineId, etapaId: entrada.etapaId, conversaId: s.conversaId ?? undefined,
+        valorCentavos: s.valorCentavos ?? undefined, notas: s.detalhe,
+    }, "ia_sugestao", por);
+    if (!criado.ok) {
+        await c.store.reabrirSugestao(c.sessaoId, id);
+        return criado;
+    }
+    await c.store.vincularSugestao(c.sessaoId, id, criado.data.id).catch(() => undefined);
+    return ok({ estado: "aceita", negocio: criado.data });
 }

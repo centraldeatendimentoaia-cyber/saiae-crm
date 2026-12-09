@@ -4,6 +4,7 @@ import type { Llm } from "@/modules/ia-atendimento/llm";
 import { MAX_TEXTO } from "@/modules/atendimento-comum/constantes";
 import { sessaoEhDeBarraca } from "@/modules/agente-salao/barraca";
 import type { MotivoRecepcao, PedidoRecepcao } from "@/modules/agente-salao/motor";
+import { aplicarSinalIASegura } from "@/modules/pipeline/gancho";
 import { carregarPublicado } from "./armazenamento";
 import { responderAtendente, type PedidoPessoa } from "./motor";
 import type { Treino } from "./treino";
@@ -65,6 +66,8 @@ export async function registrarVenda(sessionId: string, jid: string, v: { descri
     }
     try {
         await prisma.vendaIA.create({ data: { sessionId, jid, descricao, valorCentavos: v.valorCentavos ?? null } });
+        // Pipeline (desligado por padrão, por número): a venda que a IA registrou vira sugestão ou negócio. Nunca atrasa nem derruba o registro.
+        void aplicarSinalIASegura(sessionId, { chave: jid, tipo: "venda", detalhe: descricao, valorCentavos: v.valorCentavos ?? null });
         return true;
     } catch (e) {
         logger.warn(TAG, `não consegui registrar a venda: ${(e as { name?: string })?.name ?? "erro"}`);
@@ -109,7 +112,12 @@ export async function responderComTreino(a: EntradaComTreino): Promise<{ mensage
             link: desfecho.tipo === "link" ? desfecho.link : null,
             etiquetas: a.etiquetas,
             onPassarParaPessoa: (p) => a.chamarRecepcao(paraPedidoRecepcao(p)),
-            onEtiquetar: a.etiquetar,
+            onEtiquetar: async (etiqueta) => {
+                const ok = await a.etiquetar(etiqueta);
+                // Etiqueta de interesse aplicada pela IA: sinal para o pipeline (desligado por padrão, por número).
+                if (ok) void aplicarSinalIASegura(a.sessionId, { chave: a.jid, tipo: "interesse", detalhe: etiqueta });
+                return ok;
+            },
             onRegistrarVenda: (v) => registrarVenda(a.sessionId, a.jid, v),
             logger,
         },

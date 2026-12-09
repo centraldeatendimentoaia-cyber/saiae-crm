@@ -93,6 +93,7 @@ model Session {
   conversas         Conversa[]
   pipelines         Pipeline[]
   pipelineRegras    PipelineRegras?
+  sugestoesNegocio  SugestaoNegocio[]
 }
 
 model Contact {
@@ -1117,6 +1118,29 @@ enum StatusNegocio {
   PERDIDO
 }
 
+/// Negócio que a atendente de IA sugeriu (modo `sugerir`). Fica fora do quadro até uma pessoa aceitar: aceitar cria o
+/// negócio (origem `ia_sugestao`, autor = quem aceitou); recusar só guarda a decisão para a IA não insistir.
+model SugestaoNegocio {
+  id            String    @id @default(cuid())
+  sessionId     String // Session.id (cuid)
+  conversaId    String?
+  chave         String // jid da conversa
+  titulo        String
+  motivo        String // interesse | venda
+  detalhe       String?   @db.VarChar(500)
+  valorCentavos Int?
+  estado        String    @default("pendente") // pendente | aceita | recusada
+  negocioId     String?
+  criadoEm      DateTime  @default(now())
+  decididoEm    DateTime?
+  decididoPor   String?
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, estado, criadoEm])
+  @@index([sessionId, conversaId])
+}
+
 /// Regras automáticas do pipeline por número (P3). Tudo desligado por padrão: cada regra só liga por decisão do dono.
 /// Regras só avançam o negócio de etapa e trocam a etiqueta; nunca enviam mensagem.
 model PipelineRegras {
@@ -1125,6 +1149,7 @@ model PipelineRegras {
   clienteRespondeu Boolean  @default(false) // cliente responde depois de nós: entrada vira etapa com gatilho "conversa"
   agendamento      Boolean  @default(false) // agendamento solicitado/confirmado (ResultEvent): vira etapa "agendado"
   venda            Boolean  @default(false) // comparecimento ou venda (ResultEvent): fecha como ganho
+  ia               String   @default("desligado") // atendente de IA: desligado | sugerir (card em Sugestões) | criar (cria o negócio)
   atualizadoEm     DateTime @updatedAt
 
   session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)

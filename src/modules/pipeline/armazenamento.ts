@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { EtapaGravada } from "./regras";
 import type { DadosMovimento, DadosNovoNegocio, PipelineStore } from "./servico";
-import { REGRAS_DESLIGADAS, type EtapaDto, type FunilDto, type NegocioDto, type RegrasDto } from "./tipos";
+import { REGRAS_DESLIGADAS, type EtapaDto, type FunilDto, type ModoIa, type NegocioDto, type RegrasDto, type SugestaoDto } from "./tipos";
 
 /**
  * Armazenamento do pipeline no Prisma. Camada fina: as regras ficam em `servico.ts`.
@@ -16,6 +16,7 @@ const funilDto = (f: FunilRow): FunilDto => ({ id: f.id, sessionId: f.sessionId,
 const incluirEtapas = { etapas: { orderBy: { posicao: "asc" as const } } };
 
 const LIMITE_LISTA = 2000;
+const modoIa = (v: string): ModoIa => (v === "sugerir" || v === "criar" ? v : "desligado");
 const TTL_REGRAS_MS = 30_000;
 const LIMITE_RELATORIO = 5000;
 const cacheRegras = new Map<string, { em: number; regras: RegrasDto }>();
@@ -170,6 +171,44 @@ export const pipelineStore: PipelineStore = {
         await prisma.resultEvent.deleteMany({ where: { userId: sessao.userId, sessionId: sessao.sessionId, dedupKey: `venda:pipeline:${negocioId}` } });
     },
 
+    async nomeDoContato(sessaoId, chave) {
+        const c = await prisma.contact.findFirst({ where: { sessionId: sessaoId, jid: chave }, select: { name: true, notify: true, verifiedName: true } });
+        return c?.name || c?.notify || c?.verifiedName || null;
+    },
+
+    async criarSugestao(d) {
+        return (await prisma.sugestaoNegocio.create({ data: d })) as SugestaoDto;
+    },
+
+    async listarSugestoes(sessaoId, estado) {
+        return (await prisma.sugestaoNegocio.findMany({ where: { sessionId: sessaoId, estado }, orderBy: { criadoEm: "desc" }, take: 200 })) as SugestaoDto[];
+    },
+
+    async obterSugestao(sessaoId, id) {
+        return (await prisma.sugestaoNegocio.findFirst({ where: { id, sessionId: sessaoId } })) as SugestaoDto | null;
+    },
+
+    /** Só decide uma sugestão ainda pendente (duas pessoas aceitando ao mesmo tempo: a segunda recebe false). */
+    async decidirSugestao(sessaoId, id, estado, por, negocioId) {
+        const r = await prisma.sugestaoNegocio.updateMany({ where: { id, sessionId: sessaoId, estado: "pendente" }, data: { estado, decididoEm: new Date(), decididoPor: por, negocioId } });
+        return r.count === 1;
+    },
+
+    async vincularSugestao(sessaoId, id, negocioId) {
+        await prisma.sugestaoNegocio.updateMany({ where: { id, sessionId: sessaoId }, data: { negocioId } });
+    },
+
+    async reabrirSugestao(sessaoId, id) {
+        await prisma.sugestaoNegocio.updateMany({ where: { id, sessionId: sessaoId }, data: { estado: "pendente", decididoEm: null, decididoPor: null, negocioId: null } });
+    },
+
+    async sugestaoRecente(sessaoId, conversaId, recusadasDesde) {
+        return !!(await prisma.sugestaoNegocio.findFirst({
+            where: { sessionId: sessaoId, conversaId, OR: [{ estado: "pendente" }, { estado: "recusada", decididoEm: { gte: recusadasDesde } }] },
+            select: { id: true },
+        }));
+    },
+
     async nomeDaSessao(sessaoId) {
         return (await prisma.session.findUnique({ where: { id: sessaoId }, select: { sessionId: true } }))?.sessionId ?? null;
     },
@@ -179,7 +218,7 @@ export const pipelineStore: PipelineStore = {
         const guardada = cacheRegras.get(sessaoId);
         if (guardada && Date.now() - guardada.em < TTL_REGRAS_MS) return guardada.regras;
         const r = await prisma.pipelineRegras.findUnique({ where: { sessionId: sessaoId } });
-        const regras: RegrasDto = r ? { contatoNovo: r.contatoNovo, clienteRespondeu: r.clienteRespondeu, agendamento: r.agendamento, venda: r.venda } : { ...REGRAS_DESLIGADAS };
+        const regras: RegrasDto = r ? { ia: modoIa(r.ia), contatoNovo: r.contatoNovo, clienteRespondeu: r.clienteRespondeu, agendamento: r.agendamento, venda: r.venda } : { ...REGRAS_DESLIGADAS };
         cacheRegras.set(sessaoId, { em: Date.now(), regras });
         return regras;
     },
@@ -187,7 +226,7 @@ export const pipelineStore: PipelineStore = {
     async salvarRegras(sessaoId, dados) {
         const r = await prisma.pipelineRegras.upsert({ where: { sessionId: sessaoId }, create: { sessionId: sessaoId, ...dados }, update: dados });
         cacheRegras.delete(sessaoId);
-        return { contatoNovo: r.contatoNovo, clienteRespondeu: r.clienteRespondeu, agendamento: r.agendamento, venda: r.venda };
+        return { ia: modoIa(r.ia), contatoNovo: r.contatoNovo, clienteRespondeu: r.clienteRespondeu, agendamento: r.agendamento, venda: r.venda };
     },
 
     async negociosDaConversa(sessaoId, conversaId) {

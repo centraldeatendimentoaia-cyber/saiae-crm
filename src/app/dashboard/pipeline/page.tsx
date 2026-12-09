@@ -11,6 +11,7 @@ import * as api from "@/components/pipeline/api";
 import { MotivoPerdaDialogo, NegocioDialogo } from "@/components/pipeline/negocio-dialogo";
 import { QuadroKanban } from "@/components/pipeline/quadro-kanban";
 import { RegrasDialogo } from "@/components/pipeline/regras-dialogo";
+import { SugestoesDialogo } from "@/components/pipeline/sugestoes-dialogo";
 import { agruparPorEtapa, destinoDoSoltar, indiceFinal, moverLocal, type CartaoNegocio } from "@/modules/pipeline/quadro";
 
 interface PerdaPendente { negocioId: string; etapaId: string; posicao: number }
@@ -124,6 +125,7 @@ export default function PipelinePage() {
                                 </select>
                             )}
                             <Button asChild variant="outline"><Link href="/dashboard/pipeline/relatorio"><BarChart3 className="mr-2 h-4 w-4" aria-hidden="true" />Relatório</Link></Button>
+                            <SugestoesDialogo sessionId={sessionId} aoAceitar={() => carregar()} />
                             <RegrasDialogo sessionId={sessionId} />
                             <Button variant="outline" size="icon" onClick={() => carregar()} disabled={carregando} aria-label="Atualizar"><RefreshCw className={`h-4 w-4 ${carregando ? "animate-spin" : ""}`} aria-hidden="true" /></Button>
                             <Button onClick={() => setDialogo({ cartao: null })}><Plus className="mr-2 h-4 w-4" aria-hidden="true" />Novo negócio</Button>

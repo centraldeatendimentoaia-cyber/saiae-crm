@@ -320,6 +320,24 @@ campos personalizados do negócio, e qualquer mudança no comportamento da IA se
     (a leitura trata `pipeline` como fonte conferida, não como "importação antiga").
   - **Fora desta entrega:** relatório com origem (anúncio, campanha) por negócio e tempo médio por etapa.
   - Não testado contra banco real: `negociosParaRelatorio`, `registrarVenda` e `removerVenda`.
+- **P5 implementada, atrás de `PIPELINE_ATIVO` e do modo da IA por número** (`PipelineRegras.ia`: `desligado` padrão,
+  `sugerir`, `criar`; seletor "Atendente de IA" em "Regras automáticas", só o dono). Tabela nova `SugestaoNegocio`.
+  - **Sinais que a IA dá hoje:** etiquetar um interesse (ferramenta `etiquetar` do motor novo) e registrar uma venda
+    (`registrar_venda`). Ambos passam por `aplicarSinalIASegura`, chamada em `atendente/integracao.ts`, que nunca lança nem
+    atrasa a resposta. **O agente legado do salão (`agente.ts`, `AGENTE_SESSOES_LEGADO`) não foi ligado**: só o motor novo.
+  - **`sugerir`:** grava uma sugestão **fora do quadro** (não polui o kanban, o relatório nem a regra de um aberto por
+    conversa). O dono vê "Sugestões da IA (n)" na tela do pipeline: **Criar negócio** cria o cartão na entrada do funil
+    padrão (origem `ia_sugestao`, autor = quem aceitou, então conta como confirmado); **Recusar** guarda a decisão e a IA
+    espera 7 dias para essa conversa. Duas pessoas aceitando juntas: só a primeira vence; se a criação falhar, a
+    sugestão volta a pendente. Isto substitui a ideia inicial de "card com origem `ia_sugestao` numa coluna Sugestões".
+  - **`criar`:** cria o negócio na entrada (origem `ia`, autor `ia`, sem responsável, valor e nota do que a IA percebeu).
+    No relatório conta como **desconhecido**, porque quem agiu foi a IA, não uma pessoa.
+  - **O que a IA nunca faz:** mover etapa, fechar, perder ou enviar mensagem. Não duplica: conversa com negócio aberto
+    no funil padrão é ignorada (fechado não impede). Grupos e conversas ainda não registradas em `Conversa` são ignorados.
+    Sinais simultâneos da mesma conversa são enfileirados.
+  - **Só o dono** lista e decide sugestões (negócio sem responsável é dele, como os de regra).
+  - Não testado contra banco real: as consultas de sugestão no armazenamento. O `db:push` cria também `SugestaoNegocio`
+    e a coluna `ia`. Também não foi exercitado com uma conversa de IA de verdade.
 
 ## Decisões do dono
 

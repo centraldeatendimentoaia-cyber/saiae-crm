@@ -8,7 +8,7 @@ import type { FunilDto, NegocioDto, Visao } from "./tipos";
  * Nunca voltam etapa, nunca perdem negócio sozinhas e nunca enviam mensagem. Só olham o funil padrão do número.
  */
 
-const SISTEMA: Visao = { todos: true, usuarioId: "sistema" };
+export const SISTEMA: Visao = { todos: true, usuarioId: "sistema" };
 
 export interface MensagemRecebida {
     /** Session.id (cuid). */
@@ -22,19 +22,19 @@ export interface MensagemRecebida {
     nome: string | null;
 }
 
-async function contexto(store: PipelineStore, sessaoId: string, agora?: () => Date): Promise<Contexto | null> {
+export async function contexto(store: PipelineStore, sessaoId: string, agora?: () => Date): Promise<Contexto | null> {
     const sessaoNome = await store.nomeDaSessao(sessaoId);
     return sessaoNome ? { store, sessaoId, sessaoNome, visao: SISTEMA, agora } : null;
 }
 
-const funilPadrao = async (store: PipelineStore, sessaoId: string): Promise<FunilDto | null> => {
+export const funilPadrao = async (store: PipelineStore, sessaoId: string): Promise<FunilDto | null> => {
     const funis = await store.listarFunis(sessaoId);
     return funis.find((f) => f.padrao) ?? funis[0] ?? null;
 };
 
 /** Mensagens da mesma conversa em sequência: sem isso, duas mensagens seguidas de um contato novo criariam dois negócios. */
 const filas = new Map<string, Promise<unknown>>();
-function emFila<T>(chave: string, tarefa: () => Promise<T>): Promise<T> {
+export function emFila<T>(chave: string, tarefa: () => Promise<T>): Promise<T> {
     const anterior = filas.get(chave) ?? Promise.resolve();
     const atual = anterior.then(tarefa, tarefa);
     const guarda = atual.catch(() => undefined);
