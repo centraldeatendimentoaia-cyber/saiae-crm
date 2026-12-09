@@ -104,8 +104,11 @@ model ConversaMensagem {
   implementação por canal. Quem decide "pode enviar agora?" (janela, opt-out) é o canal, não a tela.
 - **Tela**: mesma lista, com ícone do canal em cada linha, filtro por canal e por conta, e o mesmo painel de conversa.
   O botão "criar negócio" e o pipeline (ver `desenho-pipeline.md`) passam a apontar para `Conversa`, não só `Contact`.
-- **Isolamento**: `userId` + acesso à conta (`SessionAccess` para WhatsApp; para Meta, hoje `SocialAccount` é só por usuário,
-  então `STAFF` não teria acesso por conta. **Decisão pendente**).
+- **Isolamento**: `userId` + acesso à conta (`SessionAccess` para WhatsApp). Para Meta, `SocialAccount` é só por usuário.
+  **Decisão do dono: `STAFF` vê só as contas Instagram/Messenger atribuídas a ele.** Isso exige uma tabela de atribuição
+  (`SocialAccountAccess`: conta + usuário, no molde de `SessionAccess`, com cascata nas duas pontas) e uma tela em que o dono
+  atribui e retira. Sem atribuição, `STAFF` não vê conversa, não responde e não cria negócio a partir dessa conta. O dono
+  e o SUPERADMIN veem tudo. O isolamento vale na lista, no envio e nas rotas do pipeline ligadas a conversas Meta.
 
 ### Pontos de risco
 
