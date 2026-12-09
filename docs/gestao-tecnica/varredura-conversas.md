@@ -220,6 +220,10 @@ Só a fundação, sem tela e sem envio. Atrás da flag `CONVERSAS_SOCIAL` (padr�
   `conversaId` vindo do cliente continua recusado. Limites: quem só tem a conta social e nenhum número não consegue criar;
   etiqueta da etapa não se aplica (não há chat de WhatsApp), nem as regras por evento e a IA, que olham mensagens do
   WhatsApp. O cartão mostra o nome e o id da conversa social.
+- **Tela de atribuição:** em Redes Sociais > Contas, cada conta tem o bloco "Quem vê as conversas desta conta" (e-mail do
+  usuário, que precisa ter conta no CRM; chips para retirar). Aparece só para o dono da conta e o SUPERADMIN. Retirar
+  o acesso tira a conta da lista do STAFF na hora, mas não apaga os negócios que ele já criou (ficam com ele como
+  responsável).
 - **Fora desta etapa:** comentário, mídia, eco de mensagem enviada pelo app da
   Meta, nome e foto do contato, lista com filtro por canal e conta, negócio a partir de conversa social, tela de
   atribuição. **Não testado contra MySQL nem contra a Meta real.**

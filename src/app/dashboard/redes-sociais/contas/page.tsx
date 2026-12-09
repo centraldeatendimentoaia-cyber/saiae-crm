@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { AcessosConta } from "@/components/social/acessos-conta";
 import { useSocial } from "@/components/social/social-context";
 import { Account, accountColor, api, jsonInit, providerLabel } from "@/components/social/types";
 
@@ -118,6 +119,8 @@ function AccountCard({ a }: { a: Account }) {
                     </div>
                     <p className="text-xs text-muted-foreground">Aparecem como atalhos ao agendar. Até 8 horários.</p>
                 </div>
+
+                <AcessosConta contaId={a.id} />
             </CardContent>
         </Card>
     );

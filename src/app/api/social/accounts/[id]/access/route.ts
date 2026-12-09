@@ -13,18 +13,18 @@ const retirarSchema = z.object({ userId: z.string().min(1) });
 const erro = (message: string, status: number) => NextResponse.json({ status: false, message }, { status });
 
 /** Autentica e confere que o usuário é o dono da conta (ou SUPERADMIN). Conta alheia responde 404, sem revelar que existe. */
-async function autorizar(request: NextRequest, id: string) {
+async function autorizar(request: NextRequest, id: string): Promise<{ resposta: NextResponse } | { resposta?: undefined }> {
     const user = await getAuthenticatedUser(request);
-    if (!user) return { resposta: erro("Unauthorized", 401) } as const;
-    if (!(await podeGerenciarConta(prisma, user, id))) return { resposta: erro("Conta não encontrada", 404) } as const;
-    return { user } as const;
+    if (!user) return { resposta: erro("Unauthorized", 401) };
+    if (!(await podeGerenciarConta(prisma, user, id))) return { resposta: erro("Conta não encontrada", 404) };
+    return {};
 }
 
 /** GET /api/social/accounts/:id/access: quem tem acesso a esta conta além do dono. */
 export async function GET(request: NextRequest, { params }: Ctx) {
     const { id } = await params;
     const a = await autorizar(request, id);
-    if ("resposta" in a) return a.resposta;
+    if (a.resposta) return a.resposta;
     const acessos = await prisma.socialAccountAccess.findMany({
         where: { accountId: id },
         include: { user: { select: { id: true, name: true, email: true, role: true } } },
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
 export async function POST(request: NextRequest, { params }: Ctx) {
     const { id } = await params;
     const a = await autorizar(request, id);
-    if ("resposta" in a) return a.resposta;
+    if (a.resposta) return a.resposta;
     const lido = await lerObjetoOpcional(request);
     if (!lido.ok) return lido.response;
     const parsed = concederSchema.safeParse(lido.data);
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 export async function DELETE(request: NextRequest, { params }: Ctx) {
     const { id } = await params;
     const a = await autorizar(request, id);
-    if ("resposta" in a) return a.resposta;
+    if (a.resposta) return a.resposta;
     const lido = await lerObjetoOpcional(request);
     if (!lido.ok) return lido.response;
     const parsed = retirarSchema.safeParse(lido.data);
